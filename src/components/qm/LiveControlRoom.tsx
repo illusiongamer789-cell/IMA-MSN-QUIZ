@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowLeft,
   ArrowRight,
   CheckCircle2,
@@ -8,6 +9,7 @@ import {
   Eye,
   EyeOff,
   Lock,
+  LogOut,
   Maximize2,
   Minimize2,
   Pause,
@@ -21,13 +23,14 @@ import {
   Users,
   XCircle,
 } from 'lucide-react';
-import type { LiveHostSnapshot, ReadinessResult } from '../../../shared/types';
+import type { LiveHostSnapshot, QuestionWithKey, ReadinessResult } from '../../../shared/types';
 import { useAuth } from '../../context/AuthContext';
 import { ApiError } from '../../lib/api';
 import { useLiveQuizSync } from '../../hooks/useLiveQuizSync';
 import { performLiveHostAction } from '../../services/liveQuizService';
 import { exportQuizResultsXlsx } from '../../services/eventService';
 import { DynamicLeaderboardView } from '../live/DynamicLeaderboardView';
+import { QuestionDisputeModal } from './QuestionDisputeModal';
 
 interface LiveControlRoomProps {
   quizId: string;
@@ -36,6 +39,7 @@ interface LiveControlRoomProps {
   onFeedback: (type: 'success' | 'error', text: string) => void;
   onInspectIntegrity: (sessionId: string) => void;
   onViewResults?: () => void;
+  onLeaveHostRoom?: () => void;
 }
 
 function formatSecondsClock(ms: number): string {
@@ -52,6 +56,7 @@ export function LiveControlRoom({
   onFeedback,
   onInspectIntegrity,
   onViewResults,
+  onLeaveHostRoom,
 }: LiveControlRoomProps) {
   const { user } = useAuth();
   const { snapshot, connectionStatus, serverOffsetMs, lastSyncError } =
@@ -67,6 +72,10 @@ export function LiveControlRoom({
   const [remainingMs, setRemainingMs] = useState(0);
   const [confirmEndOpen, setConfirmEndOpen] = useState(false);
   const [exportingCsv, setExportingCsv] = useState(false);
+  const [disputeTarget, setDisputeTarget] = useState<{
+    question: QuestionWithKey;
+    questionNumber: number;
+  } | null>(null);
 
   const liveState = snapshot?.liveState;
   const currentQuestion =
@@ -263,7 +272,7 @@ export function LiveControlRoom({
               </div>
             </div>
 
-            {projectionMode && (
+            {projectionMode ? (
               <button
                 type="button"
                 onClick={() => setProjectionMode(false)}
@@ -273,7 +282,16 @@ export function LiveControlRoom({
                 <Minimize2 className="h-4 w-4" aria-hidden="true" />
                 Exit stage view
               </button>
-            )}
+            ) : onLeaveHostRoom ? (
+              <button
+                type="button"
+                onClick={onLeaveHostRoom}
+                className="inline-flex min-h-[42px] items-center gap-1.5 rounded-sm border border-[#111B20]/20 bg-white px-3.5 text-xs sm:text-sm font-semibold text-[#111B20] hover:border-[#0F766E] hover:text-[#0F766E] whitespace-nowrap shrink-0 transition-colors dark:border-[#75838A]/40 dark:bg-[#172329] dark:text-[#E8E8DE] dark:hover:border-[#66D6CB] dark:hover:text-[#66D6CB]"
+              >
+                <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+                Exit host room
+              </button>
+            ) : null}
           </div>
         </div>
       </section>
@@ -476,7 +494,7 @@ export function LiveControlRoom({
                   )}
                 </div>
 
-                <div className="flex items-center gap-3 text-xs tabular-nums">
+                <div className="flex flex-wrap items-center gap-2 sm:gap-3 text-xs tabular-nums">
                   <span
                     className={
                       liveState.responsesLocked
@@ -498,8 +516,32 @@ export function LiveControlRoom({
                   <span className="font-mono font-semibold text-[#111B20] dark:text-[#E8E8DE] text-sm tabular-nums">
                     {formatSecondsClock(remainingMs)}
                   </span>
+                  {!projectionMode && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setDisputeTarget({
+                          question: currentQuestion,
+                          questionNumber: liveState.currentQuestionIndex + 1,
+                        })
+                      }
+                      className="inline-flex min-h-[32px] items-center gap-1 rounded-sm border border-amber-600/40 bg-amber-50 px-2.5 text-[11px] font-semibold text-amber-900 hover:bg-amber-100 transition-colors dark:border-amber-400/40 dark:bg-amber-950/35 dark:text-amber-200 dark:hover:bg-amber-950/55"
+                    >
+                      <AlertTriangle className="h-3 w-3 shrink-0" aria-hidden="true" />
+                      {currentQuestion.isDisregarded ? 'Restore / edit' : 'Resolve dispute'}
+                    </button>
+                  )}
                 </div>
               </div>
+
+              {currentQuestion.isDisregarded && (
+                <div className="rounded-sm border border-rose-500/40 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-900 dark:border-rose-400/40 dark:bg-rose-950/30 dark:text-rose-100">
+                  <strong className="font-semibold">Disregarded from scoring:</strong>{' '}
+                  {currentQuestion.disputeNote
+                    ? currentQuestion.disputeNote
+                    : 'Points for this question are excluded from the live leaderboard.'}
+                </div>
+              )}
 
               <h3
                 className={`text-[#111B20] dark:text-[#E8E8DE] ${
@@ -1010,7 +1052,13 @@ export function LiveControlRoom({
                         className="flex items-center justify-between gap-2 py-2.5 text-xs"
                       >
                         <div className="min-w-0">
-                          <p className="truncate font-semibold text-[#111B20] dark:text-[#E8E8DE]">
+                          <p
+                            className={`truncate font-semibold ${
+                              q.isDisregarded
+                                ? 'text-rose-700 line-through dark:text-rose-300'
+                                : 'text-[#111B20] dark:text-[#E8E8DE]'
+                            }`}
+                          >
                             <span className="font-mono text-[#0F766E] dark:text-[#66D6CB] mr-1.5">
                               Q{idx + 1}.
                             </span>
@@ -1018,6 +1066,7 @@ export function LiveControlRoom({
                           </p>
                           <p className="font-mono text-[11px] text-[#5A6870] dark:text-[#93A0A6]">
                             {q.timerSeconds}s · +{q.marks}m
+                            {q.isDisregarded ? ' · Disregarded' : ''}
                             {isCurrent
                               ? ' · Active'
                               : wasSkipped
@@ -1027,29 +1076,45 @@ export function LiveControlRoom({
                                   : ' · Queued'}
                           </p>
                         </div>
-                        {canJump && (
+                        <div className="flex shrink-0 items-center gap-1.5">
                           <button
                             type="button"
-                            disabled={busyAction !== null}
                             onClick={() =>
-                              void sendAction(
-                                wasReleased ? 'REVISIT_QUESTION' : 'RELEASE_QUESTION',
-                                { questionIndex: idx },
-                                `${wasReleased ? 'Revisited' : 'Released'} Question ${idx + 1}.`
-                              )
+                              setDisputeTarget({
+                                question: q,
+                                questionNumber: idx + 1,
+                              })
                             }
-                            className="inline-flex min-h-[34px] shrink-0 items-center gap-1 rounded-sm border border-[#111B20]/20 bg-[#F4F5EF] px-2.5 text-[11px] font-semibold text-[#111B20] hover:border-[#0F766E] hover:text-[#0F766E] transition-colors dark:border-[#75838A]/40 dark:bg-[#111B20] dark:text-[#E8E8DE] dark:hover:border-[#66D6CB] dark:hover:text-[#66D6CB]"
+                            aria-label={`Resolve dispute for Question ${idx + 1}`}
+                            className="inline-flex min-h-[32px] items-center gap-1 rounded-sm border border-amber-600/35 bg-amber-50/80 px-2 text-[11px] font-semibold text-amber-900 hover:bg-amber-100 transition-colors dark:border-amber-400/35 dark:bg-amber-950/30 dark:text-amber-200"
                           >
-                            {wasReleased ? (
-                              <>
-                                <RotateCcw className="h-3 w-3" aria-hidden="true" />
-                                Revisit
-                              </>
-                            ) : (
-                              'Release'
-                            )}
+                            <AlertTriangle className="h-3 w-3" aria-hidden="true" />
+                            Dispute
                           </button>
-                        )}
+                          {canJump && (
+                            <button
+                              type="button"
+                              disabled={busyAction !== null}
+                              onClick={() =>
+                                void sendAction(
+                                  wasReleased ? 'REVISIT_QUESTION' : 'RELEASE_QUESTION',
+                                  { questionIndex: idx },
+                                  `${wasReleased ? 'Revisited' : 'Released'} Question ${idx + 1}.`
+                                )
+                              }
+                              className="inline-flex min-h-[32px] shrink-0 items-center gap-1 rounded-sm border border-[#111B20]/20 bg-[#F4F5EF] px-2.5 text-[11px] font-semibold text-[#111B20] hover:border-[#0F766E] hover:text-[#0F766E] transition-colors dark:border-[#75838A]/40 dark:bg-[#111B20] dark:text-[#E8E8DE] dark:hover:border-[#66D6CB] dark:hover:text-[#66D6CB]"
+                            >
+                              {wasReleased ? (
+                                <>
+                                  <RotateCcw className="h-3 w-3" aria-hidden="true" />
+                                  Revisit
+                                </>
+                              ) : (
+                                'Release'
+                              )}
+                            </button>
+                          )}
+                        </div>
                       </div>
                     );
                   })}
@@ -1160,6 +1225,20 @@ export function LiveControlRoom({
             </div>
           </div>
         </div>
+      )}
+
+      {disputeTarget && (
+        <QuestionDisputeModal
+          quizId={quizId}
+          question={disputeTarget.question}
+          questionNumber={disputeTarget.questionNumber}
+          quizCompleted={snapshot.quiz.status === 'COMPLETED' || snapshot.quiz.status === 'ARCHIVED'}
+          onClose={() => setDisputeTarget(null)}
+          onResolved={(_mode, message) => {
+            onFeedback('success', message);
+            void onRefreshParent();
+          }}
+        />
       )}
     </div>
   );

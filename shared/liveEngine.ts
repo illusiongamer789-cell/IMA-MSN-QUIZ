@@ -232,11 +232,16 @@ export function recomputeLiveLeaderboard(params: {
     now = Date.now(),
   } = params;
 
+  const disregardedIds = new Set(
+    questions.filter((q) => q.isDisregarded === true).map((q) => q.id)
+  );
   const maxPossibleScore = roundScore(
-    questions.reduce(
-      (sum, q) => sum + (q.marks > 0 ? q.marks : scoring.defaultCorrectMarks),
-      0
-    )
+    questions
+      .filter((q) => q.isDisregarded !== true)
+      .reduce(
+        (sum, q) => sum + (q.marks > 0 ? q.marks : scoring.defaultCorrectMarks),
+        0
+      )
   );
 
   // Deduplicate idempotently per (userId, questionId)
@@ -267,6 +272,7 @@ export function recomputeLiveLeaderboard(params: {
   >();
 
   for (const resp of dedupByUserAndQuestion.values()) {
+    if (disregardedIds.has(resp.questionId)) continue;
     let agg = byUser.get(resp.userId);
     if (!agg) {
       agg = {

@@ -268,3 +268,101 @@ test('recomputeLiveLeaderboard ranks dynamically with tie-breakers, clamping, an
   assert.deepEqual(dist.optionCounts, [1, 2, 0, 0]);
   assert.deepEqual(dist.optionPercentages, [33, 67, 0, 0]);
 });
+
+test('recomputeLiveLeaderboard excludes disregarded questions and restores them losslessly', () => {
+  const questions: QuestionPublic[] = [
+    {
+      id: 'q1',
+      quizId: 'quiz_d',
+      orderIndex: 0,
+      stem: 'Active',
+      options: ['A', 'B'],
+      marks: 10,
+      timerSeconds: 30,
+      createdBy: 'qm1',
+      createdAt: 1,
+      updatedAt: 1,
+    },
+    {
+      id: 'q2',
+      quizId: 'quiz_d',
+      orderIndex: 1,
+      stem: 'Disregarded',
+      options: ['A', 'B'],
+      marks: 10,
+      timerSeconds: 30,
+      isDisregarded: true,
+      createdBy: 'qm1',
+      createdAt: 1,
+      updatedAt: 2,
+    },
+  ];
+  const responses: LiveResponseRecord[] = [
+    {
+      id: 'quiz_d_q1_u1',
+      quizId: 'quiz_d',
+      questionId: 'q1',
+      sessionId: 's1',
+      userId: 'u1',
+      participantId: 'P1',
+      participantName: 'Dr. One',
+      college: 'AIIMS',
+      batchYear: '2023',
+      selectedOptionIndex: 0,
+      releasedAt: 1000,
+      submittedAt: 5000,
+      responseTimeMs: 4000,
+      isCorrect: true,
+      awardedMarks: 10,
+      maxMarks: 10,
+    },
+    {
+      id: 'quiz_d_q2_u1',
+      quizId: 'quiz_d',
+      questionId: 'q2',
+      sessionId: 's1',
+      userId: 'u1',
+      participantId: 'P1',
+      participantName: 'Dr. One',
+      college: 'AIIMS',
+      batchYear: '2023',
+      selectedOptionIndex: 1,
+      releasedAt: 10_000,
+      submittedAt: 15_000,
+      responseTimeMs: 5000,
+      isCorrect: false,
+      awardedMarks: -2,
+      maxMarks: 10,
+    },
+  ];
+
+  const voidedBoard = recomputeLiveLeaderboard({
+    quizId: 'quiz_d',
+    questions,
+    responses,
+    scoring: baseScoring,
+    tieBreakers: ['TOTAL_RESPONSE_TIME_ASC'],
+    now: 20_000,
+  });
+
+  assert.equal(voidedBoard[0].maxPossibleScore, 10);
+  assert.equal(voidedBoard[0].totalScore, 10);
+  assert.equal(voidedBoard[0].incorrectCount, 0);
+  assert.equal(voidedBoard[0].answeredCount, 1);
+  assert.equal(voidedBoard[0].totalResponseTimeMs, 4000);
+
+  const restoredBoard = recomputeLiveLeaderboard({
+    quizId: 'quiz_d',
+    questions: questions.map((q) => ({ ...q, isDisregarded: false })),
+    responses,
+    scoring: baseScoring,
+    tieBreakers: ['TOTAL_RESPONSE_TIME_ASC'],
+    now: 25_000,
+  });
+
+  assert.equal(restoredBoard[0].maxPossibleScore, 20);
+  assert.equal(restoredBoard[0].totalScore, 8);
+  assert.equal(restoredBoard[0].incorrectCount, 1);
+  assert.equal(restoredBoard[0].answeredCount, 2);
+});
+

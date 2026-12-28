@@ -228,3 +228,101 @@ test('computePercentileRanking computes percentage strictly below rank to 2 deci
   assert.equal(computePercentileRanking(1, 0), 0);
 });
 
+test('evaluateSessionScore excludes disregarded questions from totals and max possible score', () => {
+  const questions: QuestionPublic[] = [
+    {
+      id: 'q1',
+      quizId: 'quiz_d',
+      orderIndex: 0,
+      stem: 'Valid question',
+      options: ['A', 'B'],
+      marks: 4,
+      timerSeconds: 30,
+      createdBy: 'qm1',
+      createdAt: 1,
+      updatedAt: 1,
+    },
+    {
+      id: 'q2',
+      quizId: 'quiz_d',
+      orderIndex: 1,
+      stem: 'Disputed question',
+      options: ['A', 'B'],
+      marks: 4,
+      timerSeconds: 30,
+      isDisregarded: true,
+      disputeNote: 'Ambiguous wording',
+      createdBy: 'qm1',
+      createdAt: 1,
+      updatedAt: 2,
+    },
+  ];
+  const answerKeys: AnswerKeyRecord[] = [
+    { id: 'q1', quizId: 'quiz_d', questionId: 'q1', correctOptionIndex: 0, explanation: '', updatedBy: 'qm1', updatedAt: 1 },
+    { id: 'q2', quizId: 'quiz_d', questionId: 'q2', correctOptionIndex: 0, explanation: '', updatedBy: 'qm1', updatedAt: 1 },
+  ];
+  const session: QuizSessionRecord = {
+    id: 's_d',
+    quizId: 'quiz_d',
+    userId: 'u1',
+    participantId: 'P1',
+    participantName: 'Student One',
+    college: 'College A',
+    batchYear: '2024',
+    questionOrder: ['q1', 'q2'],
+    optionMaps: {},
+    startedAt: 1000,
+    deadlineAt: 61000,
+    lastActiveAt: 15000,
+    currentQuestionIndex: 1,
+    questionOpenedAt: { q1: 1000, q2: 5000 },
+    submittedAt: 15000,
+    autoSubmitted: false,
+    status: 'SUBMITTED',
+    deviceInfo: { viewportWidth: 390, viewportHeight: 844, isTabletSuspected: false, fullscreenSupported: true },
+  };
+  const responses: QuestionResponseRecord[] = [
+    {
+      id: 's_d_q1',
+      quizId: 'quiz_d',
+      sessionId: 's_d',
+      userId: 'u1',
+      participantId: 'P1',
+      questionId: 'q1',
+      selectedOriginalOptionIndex: 0,
+      deliveredAt: 1000,
+      answeredAt: 4000,
+      responseTimeMs: 3000,
+      updatedAt: 4000,
+    },
+    {
+      id: 's_d_q2',
+      quizId: 'quiz_d',
+      sessionId: 's_d',
+      userId: 'u1',
+      participantId: 'P1',
+      questionId: 'q2',
+      selectedOriginalOptionIndex: 1,
+      deliveredAt: 5000,
+      answeredAt: 9000,
+      responseTimeMs: 4000,
+      updatedAt: 9000,
+    },
+  ];
+
+  const result = evaluateSessionScore({
+    session,
+    questions,
+    answerKeys,
+    responses,
+    scoring: baseScoring,
+    defaultQuestionTimerSeconds: 30,
+  });
+
+  assert.equal(result.maxPossibleScore, 4);
+  assert.equal(result.totalScore, 4);
+  assert.equal(result.correctCount, 1);
+  assert.equal(result.incorrectCount, 0);
+  assert.equal(result.unansweredCount, 0);
+  assert.equal(result.totalResponseTimeMs, 3000);
+});

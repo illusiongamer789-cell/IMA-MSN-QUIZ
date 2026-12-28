@@ -158,10 +158,21 @@ export function evaluateSessionScore(params: {
   const gradedResponses: Array<QuestionResponseRecord & { isCorrect: boolean; awardedMarks: number }> = [];
 
   for (const q of questions) {
+    const resp = latestResponseByQ.get(q.id);
+    if (q.isDisregarded === true) {
+      if (resp) {
+        gradedResponses.push({
+          ...resp,
+          isCorrect: false,
+          awardedMarks: 0,
+        });
+      }
+      continue;
+    }
+
     const qMaxMarks = q.marks > 0 ? q.marks : scoring.defaultCorrectMarks;
     maxPossibleScore += qMaxMarks;
     const key = keyByQuestionId.get(q.id);
-    const resp = latestResponseByQ.get(q.id);
 
     if (!resp || resp.selectedOriginalOptionIndex === null || !key) {
       unansweredCount += 1;

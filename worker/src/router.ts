@@ -18,6 +18,7 @@ import {
 } from './handlers/examHandlers';
 import {
   handleAdminReviewIntegritySession,
+  handleListQuizAppeals,
   handleLogIntegrityEvent,
   handleResolveAppeal,
   handleSubmitAppeal,
@@ -70,7 +71,47 @@ import {
 } from './handlers/resultsAndCatalogHandlers';
 import { assertAllowedOrigin, resolveCorsHeaders } from './middleware/cors';
 import {
+  handleCreateHoneytoken,
+  handleGetSecurityConfig,
+  handleGetSecurityEventDetail,
+  handleGetSecurityOverview,
+  handleListHoneytokens,
+  handleListSecurityEvents,
+  handleRevokeHoneytoken,
+  handleRotateHoneytoken,
+  handleUpdateSecurityConfig,
+  handleUpdateSecurityEvent,
+} from './handlers/securityHandlers';
+import {
+  handleAdminD1Status,
+  handleD1AdjustTimer,
+  handleD1CalculateResults,
+  handleD1CancelEnrollment,
+  handleD1Enroll,
+  handleD1ExportResults,
+  handleD1FinalizeAttempt,
+  handleD1HealthCheck,
+  handleD1JoinSession,
+  handleD1Leaderboard,
+  handleD1MyResult,
+  handleD1StartOrRecoverAttempt,
+  handleD1SubmitResponse,
+  handleD1UpsertSession,
+} from './handlers/d1Handlers';
+import { checkQuizD1Health, resolveQuizDbMode } from './db/quizD1';
+import {
+  classifyDecoyEndpointCategory,
+  createRequestId,
+  extractCandidateHoneytoken,
+  getActiveCooldown,
+  loadAdaptiveSecurityConfig,
+  observeEndpointBehavior,
+  recordAdaptiveSecurityEvent,
+  validateHoneytoken,
+} from './security/adaptiveSecurity';
+import {
   RECON_LIMITS,
+  hashClientKey,
   isSyntheticCanaryId,
   matchDecoyEndpoint,
   recordCanaryHit,
@@ -161,9 +202,20 @@ function matchPath(
   | { handler: 'QM_PREPARE_RESULTS'; quizId: string }
   | { handler: 'ADMIN_DECIDE_REPORT'; quizId: string }
   | { handler: 'INTEGRITY_LOG_EVENT' }
+  | { handler: 'INTEGRITY_LIST_APPEALS' }
   | { handler: 'INTEGRITY_SUBMIT_APPEAL' }
   | { handler: 'INTEGRITY_RESOLVE_APPEAL'; appealId: string }
   | { handler: 'ADMIN_REVIEW_INTEGRITY'; sessionId: string }
+  | { handler: 'ADMIN_SECURITY_OVERVIEW' }
+  | { handler: 'ADMIN_SECURITY_EVENTS_LIST' }
+  | { handler: 'ADMIN_SECURITY_EVENT_DETAIL'; eventId: string }
+  | { handler: 'ADMIN_SECURITY_EVENT_UPDATE'; eventId: string }
+  | { handler: 'ADMIN_SECURITY_HONEYTOKENS_LIST' }
+  | { handler: 'ADMIN_SECURITY_HONEYTOKENS_CREATE' }
+  | { handler: 'ADMIN_SECURITY_HONEYTOKENS_REVOKE'; tokenId: string }
+  | { handler: 'ADMIN_SECURITY_HONEYTOKENS_ROTATE'; tokenId: string }
+  | { handler: 'ADMIN_SECURITY_CONFIG_GET' }
+  | { handler: 'ADMIN_SECURITY_CONFIG_UPDATE' }
   | { handler: 'CONTACT_SUBMIT' }
   | { handler: 'ADMIN_CONTACT_LIST' }
   | { handler: 'ADMIN_CONTACT_REVIEW'; messageId: string }
@@ -189,6 +241,20 @@ function matchPath(
   | { handler: 'EVENT_ATTENDANCE_IMPORT'; eventId: string }
   | { handler: 'EVENT_AUDIT_EXPORT'; eventId: string }
   | { handler: 'ADMIN_VALIDATE_COORDINATORS' }
+  | { handler: 'D1_HEALTH' }
+  | { handler: 'ADMIN_D1_STATUS' }
+  | { handler: 'D1_ENROLL'; quizId: string }
+  | { handler: 'D1_CANCEL_ENROLLMENT'; quizId: string }
+  | { handler: 'D1_UPSERT_SESSION'; quizId: string }
+  | { handler: 'D1_JOIN_SESSION'; quizId: string; sessionId: string }
+  | { handler: 'D1_ADJUST_TIMER'; quizId: string; sessionId: string }
+  | { handler: 'D1_START_ATTEMPT'; quizId: string; sessionId: string }
+  | { handler: 'D1_SUBMIT_RESPONSE'; quizId: string; sessionId: string }
+  | { handler: 'D1_FINALIZE_ATTEMPT'; quizId: string; sessionId: string }
+  | { handler: 'D1_CALCULATE_RESULTS'; quizId: string }
+  | { handler: 'D1_LEADERBOARD'; quizId: string }
+  | { handler: 'D1_MY_RESULT'; quizId: string }
+  | { handler: 'D1_EXPORT_RESULTS'; quizId: string }
   | null {
   const normalized = pathname.length > 1 && pathname.endsWith('/') ? pathname.slice(0, -1) : pathname;
 
@@ -264,6 +330,10 @@ function matchPath(
     return { handler: 'INTEGRITY_LOG_EVENT' };
   }
 
+  if (normalized === '/api/integrity/appeals' && method === 'GET') {
+    return { handler: 'INTEGRITY_LIST_APPEALS' };
+  }
+
   if (normalized === '/api/integrity/appeals' && method === 'POST') {
     return { handler: 'INTEGRITY_SUBMIT_APPEAL' };
   }
@@ -282,6 +352,53 @@ function matchPath(
       handler: 'ADMIN_REVIEW_INTEGRITY',
       sessionId: safeDecodePathSegment(adminIntegrityReview[1]),
     };
+  }
+
+  if (normalized === '/api/admin/security/overview' && method === 'GET') {
+    return { handler: 'ADMIN_SECURITY_OVERVIEW' };
+  }
+  if (normalized === '/api/admin/security/events' && method === 'GET') {
+    return { handler: 'ADMIN_SECURITY_EVENTS_LIST' };
+  }
+  const secEventDetail = /^\/api\/admin\/security\/events\/([^/]+)$/.exec(normalized);
+  if (secEventDetail && method === 'GET') {
+    return {
+      handler: 'ADMIN_SECURITY_EVENT_DETAIL',
+      eventId: safeDecodePathSegment(secEventDetail[1]),
+    };
+  }
+  const secEventUpdate = /^\/api\/admin\/security\/events\/([^/]+)\/investigate$/.exec(normalized);
+  if (secEventUpdate && method === 'POST') {
+    return {
+      handler: 'ADMIN_SECURITY_EVENT_UPDATE',
+      eventId: safeDecodePathSegment(secEventUpdate[1]),
+    };
+  }
+  if (normalized === '/api/admin/security/honeytokens' && method === 'GET') {
+    return { handler: 'ADMIN_SECURITY_HONEYTOKENS_LIST' };
+  }
+  if (normalized === '/api/admin/security/honeytokens' && method === 'POST') {
+    return { handler: 'ADMIN_SECURITY_HONEYTOKENS_CREATE' };
+  }
+  const htRevoke = /^\/api\/admin\/security\/honeytokens\/([^/]+)\/revoke$/.exec(normalized);
+  if (htRevoke && method === 'POST') {
+    return {
+      handler: 'ADMIN_SECURITY_HONEYTOKENS_REVOKE',
+      tokenId: safeDecodePathSegment(htRevoke[1]),
+    };
+  }
+  const htRotate = /^\/api\/admin\/security\/honeytokens\/([^/]+)\/rotate$/.exec(normalized);
+  if (htRotate && method === 'POST') {
+    return {
+      handler: 'ADMIN_SECURITY_HONEYTOKENS_ROTATE',
+      tokenId: safeDecodePathSegment(htRotate[1]),
+    };
+  }
+  if (normalized === '/api/admin/security/config' && method === 'GET') {
+    return { handler: 'ADMIN_SECURITY_CONFIG_GET' };
+  }
+  if (normalized === '/api/admin/security/config' && method === 'POST') {
+    return { handler: 'ADMIN_SECURITY_CONFIG_UPDATE' };
   }
 
   if (normalized === '/api/contact' && method === 'POST') {
@@ -406,6 +523,81 @@ function matchPath(
     return { handler: 'ADMIN_VALIDATE_COORDINATORS' };
   }
 
+  if (normalized === '/api/d1/health' && method === 'GET') {
+    return { handler: 'D1_HEALTH' };
+  }
+  if (normalized === '/api/admin/d1/status' && method === 'GET') {
+    return { handler: 'ADMIN_D1_STATUS' };
+  }
+  const d1Enroll = /^\/api\/d1\/quizzes\/([^/]+)\/enroll$/.exec(normalized);
+  if (d1Enroll && method === 'POST') {
+    return { handler: 'D1_ENROLL', quizId: safeDecodePathSegment(d1Enroll[1]) };
+  }
+  const d1CancelEnroll = /^\/api\/d1\/quizzes\/([^/]+)\/cancel-enrollment$/.exec(normalized);
+  if (d1CancelEnroll && method === 'POST') {
+    return { handler: 'D1_CANCEL_ENROLLMENT', quizId: safeDecodePathSegment(d1CancelEnroll[1]) };
+  }
+  const d1Sessions = /^\/api\/d1\/quizzes\/([^/]+)\/sessions$/.exec(normalized);
+  if (d1Sessions && method === 'POST') {
+    return { handler: 'D1_UPSERT_SESSION', quizId: safeDecodePathSegment(d1Sessions[1]) };
+  }
+  const d1Join = /^\/api\/d1\/quizzes\/([^/]+)\/sessions\/([^/]+)\/join$/.exec(normalized);
+  if (d1Join && method === 'POST') {
+    return {
+      handler: 'D1_JOIN_SESSION',
+      quizId: safeDecodePathSegment(d1Join[1]),
+      sessionId: safeDecodePathSegment(d1Join[2]),
+    };
+  }
+  const d1Timer = /^\/api\/d1\/quizzes\/([^/]+)\/sessions\/([^/]+)\/timer$/.exec(normalized);
+  if (d1Timer && method === 'POST') {
+    return {
+      handler: 'D1_ADJUST_TIMER',
+      quizId: safeDecodePathSegment(d1Timer[1]),
+      sessionId: safeDecodePathSegment(d1Timer[2]),
+    };
+  }
+  const d1Attempt = /^\/api\/d1\/quizzes\/([^/]+)\/sessions\/([^/]+)\/attempt$/.exec(normalized);
+  if (d1Attempt && method === 'POST') {
+    return {
+      handler: 'D1_START_ATTEMPT',
+      quizId: safeDecodePathSegment(d1Attempt[1]),
+      sessionId: safeDecodePathSegment(d1Attempt[2]),
+    };
+  }
+  const d1Response = /^\/api\/d1\/quizzes\/([^/]+)\/sessions\/([^/]+)\/responses$/.exec(normalized);
+  if (d1Response && method === 'POST') {
+    return {
+      handler: 'D1_SUBMIT_RESPONSE',
+      quizId: safeDecodePathSegment(d1Response[1]),
+      sessionId: safeDecodePathSegment(d1Response[2]),
+    };
+  }
+  const d1Finalize = /^\/api\/d1\/quizzes\/([^/]+)\/sessions\/([^/]+)\/finalize$/.exec(normalized);
+  if (d1Finalize && method === 'POST') {
+    return {
+      handler: 'D1_FINALIZE_ATTEMPT',
+      quizId: safeDecodePathSegment(d1Finalize[1]),
+      sessionId: safeDecodePathSegment(d1Finalize[2]),
+    };
+  }
+  const d1CalcResults = /^\/api\/d1\/quizzes\/([^/]+)\/results\/calculate$/.exec(normalized);
+  if (d1CalcResults && method === 'POST') {
+    return { handler: 'D1_CALCULATE_RESULTS', quizId: safeDecodePathSegment(d1CalcResults[1]) };
+  }
+  const d1Leaderboard = /^\/api\/d1\/quizzes\/([^/]+)\/leaderboard$/.exec(normalized);
+  if (d1Leaderboard && method === 'GET') {
+    return { handler: 'D1_LEADERBOARD', quizId: safeDecodePathSegment(d1Leaderboard[1]) };
+  }
+  const d1MyResult = /^\/api\/d1\/quizzes\/([^/]+)\/my-result$/.exec(normalized);
+  if (d1MyResult && method === 'GET') {
+    return { handler: 'D1_MY_RESULT', quizId: safeDecodePathSegment(d1MyResult[1]) };
+  }
+  const d1Export = /^\/api\/d1\/quizzes\/([^/]+)\/results\/export$/.exec(normalized);
+  if (d1Export && method === 'GET') {
+    return { handler: 'D1_EXPORT_RESULTS', quizId: safeDecodePathSegment(d1Export[1]) };
+  }
+
   return null;
 }
 
@@ -432,7 +624,11 @@ export function createWorkerFetchHandler(deps?: WorkerDependencies) {
         });
       }
 
-      corsHeaders = assertAllowedOrigin(request, env);
+      corsHeaders = {
+        ...assertAllowedOrigin(request, env),
+        'X-Request-Id': createRequestId(request),
+      };
+      const requestId = corsHeaders['X-Request-Id'];
 
       const url = new URL(request.url);
       const allowLocalForwardedIp = env.ALLOW_LOCAL_FORWARDED_IP === 'true';
@@ -447,13 +643,65 @@ export function createWorkerFetchHandler(deps?: WorkerDependencies) {
           store: reconStore,
           allowLocalForwardedIp,
         });
-        if (decision.throttled) {
+
+        const adaptiveCfg = await loadAdaptiveSecurityConfig(reconStore, env, nowForRecon);
+        const candidateToken = adaptiveCfg.honeytokenDetectionEnabled
+          ? extractCandidateHoneytoken(request, url)
+          : null;
+
+        let adaptiveOutcome: { shouldBlock: boolean; retryAfterSeconds: number } = {
+          shouldBlock: false,
+          retryAfterSeconds: 0,
+        };
+        if (candidateToken && reconStore) {
+          const check = await validateHoneytoken({
+            store: reconStore,
+            env,
+            candidateToken,
+            now: nowForRecon,
+          });
+          adaptiveOutcome = await recordAdaptiveSecurityEvent({
+            store: reconStore,
+            env,
+            request,
+            requestId,
+            eventType: check.matched ? 'HONEYTOKEN_TRIGGERED' : 'DECOY_ENDPOINT_HIT',
+            detectionMethod: check.matched ? 'HONEYTOKEN_VALIDATION' : 'DECOY_ROUTE_MATCH',
+            endpointCategory: classifyDecoyEndpointCategory(decoy.path),
+            endpointId: decoy.id,
+            now: nowForRecon,
+            tokenRecord: check.token,
+            tokenStatus: check.effectiveStatus,
+            bypassCooldown: check.matched,
+            allowLocalForwardedIp,
+          });
+        } else {
+          adaptiveOutcome = await recordAdaptiveSecurityEvent({
+            store: reconStore,
+            env,
+            request,
+            requestId,
+            eventType: 'DECOY_ENDPOINT_HIT',
+            detectionMethod: 'DECOY_ROUTE_MATCH',
+            endpointCategory: classifyDecoyEndpointCategory(decoy.path),
+            endpointId: decoy.id,
+            now: nowForRecon,
+            allowLocalForwardedIp,
+          });
+        }
+
+        if (decision.throttled || adaptiveOutcome.shouldBlock) {
+          const retryAfter = Math.max(
+            RECON_LIMITS.retryAfterSeconds,
+            adaptiveOutcome.retryAfterSeconds || 0
+          );
           return jsonResponse(
             { error: 'Too many requests. Please try again later.' },
             429,
-            { ...corsHeaders, 'Retry-After': String(RECON_LIMITS.retryAfterSeconds) }
+            { ...corsHeaders, 'Retry-After': String(retryAfter) }
           );
         }
+        // Always return generic decoy response so token validity is never disclosed.
         return jsonResponse({ error: decoy.responseMessage }, decoy.responseStatus, corsHeaders);
       }
 
@@ -468,6 +716,24 @@ export function createWorkerFetchHandler(deps?: WorkerDependencies) {
           store: reconStore,
           allowLocalForwardedIp,
         });
+        if (decision.alerted) {
+          await recordAdaptiveSecurityEvent({
+            store: reconStore,
+            env,
+            request,
+            requestId,
+            eventType: 'ENDPOINT_ENUMERATION_DETECTED',
+            detectionMethod: 'ENUMERATION_HEURISTIC',
+            endpointCategory: 'UNKNOWN',
+            endpointId: 'unknown_route_probe',
+            now: nowForRecon,
+            extraMetadata: {
+              distinctPaths: decision.logEntry?.distinctPaths,
+              countInWindow: decision.logEntry?.countInWindow,
+            },
+            allowLocalForwardedIp,
+          });
+        }
         if (decision.throttled) {
           return jsonResponse(
             { error: 'Too many requests. Please try again later.' },
@@ -510,6 +776,14 @@ export function createWorkerFetchHandler(deps?: WorkerDependencies) {
             const store = createFirestoreRestStore(env, deps?.fetchFn);
             await store.queryCollection('users', [], { limit: 1 });
           }
+          if (env.QUIZ_DB) {
+            const d1 = await checkQuizD1Health(env.QUIZ_DB, { mode: resolveQuizDbMode(env) });
+            return jsonResponse(
+              { status: d1.ok ? 'ready' : 'not_ready', d1 },
+              d1.ok ? 200 : 503,
+              corsHeaders
+            );
+          }
           return jsonResponse({ status: 'ready' }, 200, corsHeaders);
         } catch (err) {
           if (err instanceof WorkerHttpError) {
@@ -540,6 +814,19 @@ export function createWorkerFetchHandler(deps?: WorkerDependencies) {
             corsHeaders
           );
         }
+      }
+
+      if (route.handler === 'D1_HEALTH') {
+        const expectedSecret =
+          typeof env.WORKER_HEALTH_CHECK_SECRET === 'string'
+            ? env.WORKER_HEALTH_CHECK_SECRET
+            : '';
+        const providedSecret = request.headers.get('X-Health-Check-Secret') ?? '';
+        if (expectedSecret && providedSecret && timingSafeEqual(providedSecret, expectedSecret)) {
+          const data = await handleD1HealthCheck({ env, includeCounts: true });
+          return jsonResponse(data, 200, corsHeaders);
+        }
+        // Otherwise require Global Admin Bearer auth (handled below via authenticateRequest)
       }
 
       const now = deps?.nowFn ? deps.nowFn() : Date.now();
@@ -593,6 +880,21 @@ export function createWorkerFetchHandler(deps?: WorkerDependencies) {
         nowSec
       );
 
+      // Temporary scoped containment check (inactive in default MONITOR-ONLY mode).
+      const adaptiveConfig = await loadAdaptiveSecurityConfig(store, env, now);
+      if (!adaptiveConfig.monitorOnly && adaptiveConfig.autoContainmentEnabled) {
+        const clientKeyHash = await hashClientKey(request, actor.uid, allowLocalForwardedIp);
+        const cooldown = getActiveCooldown(clientKeyHash, now);
+        if (cooldown && !route.handler.startsWith('ADMIN_SECURITY_')) {
+          const retryAfter = Math.max(1, Math.ceil((cooldown.expiresAt - now) / 1000));
+          return jsonResponse(
+            { error: 'Temporary request cooldown active. Please retry shortly.' },
+            429,
+            { ...corsHeaders, 'Retry-After': String(retryAfter) }
+          );
+        }
+      }
+
       // Monitor synthetic server-side canary identifiers and high-cardinality scraping.
       const routeResourceId =
         'quizId' in route
@@ -618,6 +920,20 @@ export function createWorkerFetchHandler(deps?: WorkerDependencies) {
             actorUid: actor.uid,
             allowLocalForwardedIp,
           });
+          await recordAdaptiveSecurityEvent({
+            store,
+            env,
+            request,
+            requestId,
+            eventType: 'CANARY_ACCESS_ATTEMPT',
+            detectionMethod: 'CANARY_ID_MATCH',
+            endpointCategory: route.handler.startsWith('ADMIN_') ? 'ADMIN_API' : 'EXAM_API',
+            endpointId: route.handler,
+            now,
+            actorUid: actor.uid,
+            actorRole: actor.role,
+            allowLocalForwardedIp,
+          });
           return jsonResponse({ error: 'Requested resource was not found.' }, 404, corsHeaders);
         }
         await recordResourceAccess({
@@ -630,6 +946,19 @@ export function createWorkerFetchHandler(deps?: WorkerDependencies) {
           allowLocalForwardedIp,
         });
       }
+
+      await observeEndpointBehavior({
+        store,
+        env,
+        request,
+        requestId,
+        url,
+        handler: route.handler,
+        actorUid: actor.uid,
+        actorRole: actor.role,
+        now,
+        allowLocalForwardedIp,
+      });
 
       switch (route.handler) {
         case 'EXAM_START': {
@@ -742,6 +1071,10 @@ export function createWorkerFetchHandler(deps?: WorkerDependencies) {
           const data = await handleLogIntegrityEvent({ store, actor, body, now });
           return jsonResponse(data, 200, corsHeaders);
         }
+        case 'INTEGRITY_LIST_APPEALS': {
+          const data = await handleListQuizAppeals({ store, actor, url });
+          return jsonResponse(data, 200, corsHeaders);
+        }
         case 'INTEGRITY_SUBMIT_APPEAL': {
           const body = await readJsonBody(request);
           const data = await handleSubmitAppeal({ store, actor, body, now });
@@ -767,6 +1100,70 @@ export function createWorkerFetchHandler(deps?: WorkerDependencies) {
             body,
             now,
           });
+          return jsonResponse(data, 200, corsHeaders);
+        }
+        case 'ADMIN_SECURITY_OVERVIEW': {
+          const data = await handleGetSecurityOverview({ store, env, actor, now });
+          return jsonResponse(data, 200, corsHeaders);
+        }
+        case 'ADMIN_SECURITY_EVENTS_LIST': {
+          const data = await handleListSecurityEvents({ store, actor, url });
+          return jsonResponse(data, 200, corsHeaders);
+        }
+        case 'ADMIN_SECURITY_EVENT_DETAIL': {
+          const data = await handleGetSecurityEventDetail({
+            store,
+            actor,
+            eventId: route.eventId,
+          });
+          return jsonResponse(data, 200, corsHeaders);
+        }
+        case 'ADMIN_SECURITY_EVENT_UPDATE': {
+          const body = await readJsonBody(request);
+          const data = await handleUpdateSecurityEvent({
+            store,
+            actor,
+            eventId: route.eventId,
+            body,
+            now,
+          });
+          return jsonResponse(data, 200, corsHeaders);
+        }
+        case 'ADMIN_SECURITY_HONEYTOKENS_LIST': {
+          const data = await handleListHoneytokens({ store, actor, now });
+          return jsonResponse(data, 200, corsHeaders);
+        }
+        case 'ADMIN_SECURITY_HONEYTOKENS_CREATE': {
+          const body = await readJsonBody(request);
+          const data = await handleCreateHoneytoken({ store, env, actor, body, now });
+          return jsonResponse(data, 200, corsHeaders);
+        }
+        case 'ADMIN_SECURITY_HONEYTOKENS_REVOKE': {
+          const data = await handleRevokeHoneytoken({
+            store,
+            actor,
+            tokenId: route.tokenId,
+            now,
+          });
+          return jsonResponse(data, 200, corsHeaders);
+        }
+        case 'ADMIN_SECURITY_HONEYTOKENS_ROTATE': {
+          const data = await handleRotateHoneytoken({
+            store,
+            env,
+            actor,
+            tokenId: route.tokenId,
+            now,
+          });
+          return jsonResponse(data, 200, corsHeaders);
+        }
+        case 'ADMIN_SECURITY_CONFIG_GET': {
+          const data = await handleGetSecurityConfig({ store, env, actor, now });
+          return jsonResponse(data, 200, corsHeaders);
+        }
+        case 'ADMIN_SECURITY_CONFIG_UPDATE': {
+          const body = await readJsonBody(request);
+          const data = await handleUpdateSecurityConfig({ store, env, actor, body, now });
           return jsonResponse(data, 200, corsHeaders);
         }
         case 'ADMIN_CONTACT_LIST': {
@@ -955,6 +1352,149 @@ export function createWorkerFetchHandler(deps?: WorkerDependencies) {
             store,
             actor,
             body,
+          });
+          return jsonResponse(data, 200, corsHeaders);
+        }
+        case 'D1_HEALTH': {
+          // Reached only when X-Health-Check-Secret was not matched; requires Global Admin
+          const status = await handleAdminD1Status({ env, actor });
+          if (!status.bound || !status.ok) {
+            return jsonResponse({ status: 'not_ready', ...status }, 503, corsHeaders);
+          }
+          return jsonResponse({ status: 'ready', ...status }, 200, corsHeaders);
+        }
+        case 'ADMIN_D1_STATUS': {
+          const data = await handleAdminD1Status({ env, actor });
+          return jsonResponse(data, 200, corsHeaders);
+        }
+        case 'D1_ENROLL': {
+          const body = await readJsonBody(request);
+          const data = await handleD1Enroll({
+            env,
+            store,
+            actor,
+            quizId: route.quizId,
+            body,
+            now,
+          });
+          return jsonResponse(data, 200, corsHeaders);
+        }
+        case 'D1_CANCEL_ENROLLMENT': {
+          const data = await handleD1CancelEnrollment({
+            env,
+            actor,
+            quizId: route.quizId,
+            now,
+          });
+          return jsonResponse(data, 200, corsHeaders);
+        }
+        case 'D1_UPSERT_SESSION': {
+          const body = await readJsonBody(request);
+          const data = await handleD1UpsertSession({
+            env,
+            store,
+            actor,
+            quizId: route.quizId,
+            body,
+            now,
+          });
+          return jsonResponse(data, 200, corsHeaders);
+        }
+        case 'D1_JOIN_SESSION': {
+          const body = await readJsonBody(request);
+          const data = await handleD1JoinSession({
+            env,
+            store,
+            actor,
+            quizId: route.quizId,
+            sessionId: route.sessionId,
+            body,
+            now,
+          });
+          return jsonResponse(data, 200, corsHeaders);
+        }
+        case 'D1_ADJUST_TIMER': {
+          const body = await readJsonBody(request);
+          const data = await handleD1AdjustTimer({
+            env,
+            store,
+            actor,
+            quizId: route.quizId,
+            sessionId: route.sessionId,
+            body,
+            now,
+          });
+          return jsonResponse(data, 200, corsHeaders);
+        }
+        case 'D1_START_ATTEMPT': {
+          const data = await handleD1StartOrRecoverAttempt({
+            env,
+            store,
+            actor,
+            quizId: route.quizId,
+            sessionId: route.sessionId,
+            now,
+          });
+          return jsonResponse(data, 200, corsHeaders);
+        }
+        case 'D1_SUBMIT_RESPONSE': {
+          const body = await readJsonBody(request);
+          const data = await handleD1SubmitResponse({
+            env,
+            actor,
+            quizId: route.quizId,
+            sessionId: route.sessionId,
+            body,
+            now,
+          });
+          return jsonResponse(data, 200, corsHeaders);
+        }
+        case 'D1_FINALIZE_ATTEMPT': {
+          const body = await readJsonBody(request);
+          const data = await handleD1FinalizeAttempt({
+            env,
+            actor,
+            quizId: route.quizId,
+            sessionId: route.sessionId,
+            body,
+            now,
+          });
+          return jsonResponse(data, 200, corsHeaders);
+        }
+        case 'D1_CALCULATE_RESULTS': {
+          const data = await handleD1CalculateResults({
+            env,
+            store,
+            actor,
+            quizId: route.quizId,
+            now,
+          });
+          return jsonResponse(data, 200, corsHeaders);
+        }
+        case 'D1_LEADERBOARD': {
+          const data = await handleD1Leaderboard({
+            env,
+            store,
+            actor,
+            quizId: route.quizId,
+            url,
+          });
+          return jsonResponse(data, 200, corsHeaders);
+        }
+        case 'D1_MY_RESULT': {
+          const data = await handleD1MyResult({
+            env,
+            actor,
+            quizId: route.quizId,
+          });
+          return jsonResponse(data, 200, corsHeaders);
+        }
+        case 'D1_EXPORT_RESULTS': {
+          const data = await handleD1ExportResults({
+            env,
+            store,
+            actor,
+            quizId: route.quizId,
           });
           return jsonResponse(data, 200, corsHeaders);
         }

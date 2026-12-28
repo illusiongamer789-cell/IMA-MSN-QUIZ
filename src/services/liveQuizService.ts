@@ -40,6 +40,42 @@ export async function performLiveHostAction(params: {
   return res.liveState;
 }
 
+export interface ResolveQuestionDisputeParams {
+  quizId: string;
+  questionId: string;
+  mode: 'DISREGARD' | 'RESTORE' | 'UPDATE_KEY';
+  disputeNote?: string;
+  correctOptionIndex?: number;
+  stem?: string;
+  options?: string[];
+  explanation?: string;
+}
+
+export async function resolveQuestionDispute(
+  params: ResolveQuestionDisputeParams
+): Promise<LiveQuizSessionState> {
+  const { quizId, questionId, mode, disputeNote, correctOptionIndex, stem, options, explanation } =
+    params;
+  const res = await workerPost<{ liveState: LiveQuizSessionState }>(
+    `/api/live/${encodeURIComponent(quizId)}/host-action`,
+    {
+      action: 'RESOLVE_QUESTION_DISPUTE',
+      questionId,
+      mode,
+      ...(disputeNote !== undefined ? { disputeNote } : {}),
+      ...(mode === 'UPDATE_KEY'
+        ? {
+            correctOptionIndex,
+            ...(stem !== undefined ? { stem } : {}),
+            ...(options !== undefined ? { options } : {}),
+            ...(explanation !== undefined ? { explanation } : {}),
+          }
+        : {}),
+    }
+  );
+  return res.liveState;
+}
+
 export async function joinLiveQuizRoom(
   quizId: string,
   _user: PublicUser,

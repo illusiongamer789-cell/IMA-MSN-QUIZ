@@ -4,6 +4,38 @@
 
 import type { PublicUser, UserRole } from '../../shared/types';
 
+export type QuizDbMode = 'firestore' | 'd1';
+
+export interface D1MetaLike {
+  duration?: number;
+  changes?: number;
+  last_row_id?: number;
+  rows_read?: number;
+  rows_written?: number;
+}
+
+export interface D1ResultLike<T = Record<string, unknown>> {
+  results: T[];
+  success: boolean;
+  meta: D1MetaLike;
+  error?: string;
+}
+
+export interface D1PreparedStatementLike {
+  bind(...values: unknown[]): D1PreparedStatementLike;
+  first<T = Record<string, unknown>>(colName?: string): Promise<T | null>;
+  all<T = Record<string, unknown>>(): Promise<D1ResultLike<T>>;
+  run<T = Record<string, unknown>>(): Promise<D1ResultLike<T>>;
+}
+
+export interface D1DatabaseLike {
+  prepare(query: string): D1PreparedStatementLike;
+  batch<T = Record<string, unknown>>(
+    statements: D1PreparedStatementLike[]
+  ): Promise<Array<D1ResultLike<T>>>;
+  exec?(query: string): Promise<{ count: number; duration: number }>;
+}
+
 export interface WorkerEnv {
   FIREBASE_PROJECT_ID: string;
   FIREBASE_DATABASE_ID: string;
@@ -18,6 +50,13 @@ export interface WorkerEnv {
   PHONE_LOOKUP_HMAC_KEY_V2?: string;
   PHONE_LOOKUP_ACTIVE_VERSION?: string;
   ALLOW_LOCAL_FORWARDED_IP?: string;
+  HONEYTOKEN_DETECTION_ENABLED?: string;
+  SECURITY_MONITOR_ONLY?: string;
+  SECURITY_AUTO_CONTAINMENT_ENABLED?: string;
+  HONEYTOKEN_SECRET?: string;
+  SECURITY_EVENT_RETENTION_DAYS?: string;
+  QUIZ_DB?: D1DatabaseLike;
+  QUIZ_DB_MODE?: string;
 }
 
 export interface DecodedFirebaseToken {

@@ -380,6 +380,10 @@ export interface QuestionPublic {
   marks: number;
   timerSeconds: number;
   category?: string;
+  isDisregarded?: boolean;
+  disputeNote?: string;
+  disputedAt?: number;
+  disputedBy?: string;
   createdBy: string;
   createdAt: number;
   updatedAt: number;
@@ -682,6 +686,7 @@ export interface AuditLogRecord {
     | 'LIVE_LEADERBOARD_TOGGLED'
     | 'LIVE_QUESTION_SKIPPED'
     | 'LIVE_QUESTION_TIMER_UPDATED'
+    | 'QUESTION_DISPUTE_RESOLVED'
     | 'RESULTS_PREPARED'
     | 'RESULTS_APPROVED_PUBLISHED'
     | 'RESULTS_REJECTED'
@@ -715,6 +720,13 @@ export interface AuditLogRecord {
     | 'RECON_DECOY_HIT'
     | 'RECON_CANARY_HIT'
     | 'RECON_ENUMERATION_ALERT'
+    | 'HONEYTOKEN_CREATED'
+    | 'HONEYTOKEN_REVOKED'
+    | 'HONEYTOKEN_ROTATED'
+    | 'HONEYTOKEN_TRIGGERED'
+    | 'SECURITY_EVENT_UPDATED'
+    | 'SECURITY_CONFIG_UPDATED'
+    | 'ADAPTIVE_CONTAINMENT_TRIGGERED'
     | 'EVENT_REGISTRATION_CANCELLED'
     | 'WEBINAR_ATTENDANCE_UPDATED'
     | 'WEBINAR_ATTENDANCE_IMPORTED'

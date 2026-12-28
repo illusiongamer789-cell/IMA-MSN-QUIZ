@@ -1522,10 +1522,11 @@ export async function handleLiveHostAction(params: {
         return summary.flaggedForHumanReview;
       }).length;
 
-      const totalQuestions = questionsWithKeys.length;
+      const activeQuestions = questionsWithKeys.filter((q) => q.isDisregarded !== true);
+      const totalQuestions = activeQuestions.length;
       const maxPossibleScore =
         Math.round(
-          questionsWithKeys.reduce(
+          activeQuestions.reduce(
             (sum, q) => sum + (q.marks > 0 ? q.marks : quiz.config.scoring.defaultCorrectMarks),
             0
           ) * 100
@@ -1664,6 +1665,247 @@ export async function handleLiveHostAction(params: {
         actor,
         quizTitle: quiz.title,
         now,
+      });
+
+      return { liveState: nextState };
+    }
+
+    case 'RESOLVE_QUESTION_DISPUTE': {
+      if (quiz.resultApprovalStatus === 'APPROVED_PUBLISHED' && actor.role !== 'ADMIN') {
+        throw new WorkerHttpError(
+          'Final results are already published. Ask an Administrator to resolve this dispute.',
+          409
+        );
+      }
+
+      const targetQId = typeof body.questionId === 'string' ? body.questionId.trim() : '';
+      assertValidDocId(targetQId, 'Question ID');
+      const mode = typeof body.mode === 'string' ? body.mode.trim().toUpperCase() : '';
+      if (mode !== 'DISREGARD' && mode !== 'RESTORE' && mode !== 'UPDATE_KEY') {
+        throw new WorkerHttpError(
+          'Invalid dispute action. Use DISREGARD, RESTORE, or UPDATE_KEY.',
+          400
+        );
+      }
+
+      const targetIdx = questionsWithKeys.findIndex((q) => q.id === targetQId);
+      if (targetIdx < 0) {
+        throw new WorkerHttpError('Question not found in this quiz.', 404);
+      }
+      const existingQ = questionsWithKeys[targetIdx];
+      const disputeNote =
+        typeof body.disputeNote === 'string' ? body.disputeNote.trim().slice(0, 500) : '';
+
+      let nextQ = { ...existingQ };
+      let summary = '';
+      const updatedQuestions = [...questionsWithKeys];
+      const ops: TransactionWriteOp[] = [];
+
+      if (mode === 'DISREGARD') {
+        nextQ = {
+          ...existingQ,
+          isDisregarded: true,
+          disputeNote,
+          disputedAt: now,
+          disputedBy: actor.uid,
+          updatedAt: now,
+        };
+        ops.push({
+          type: 'patch',
+          path: `questions/${targetQId}`,
+          data: {
+            isDisregarded: true,
+            disputeNote,
+            disputedAt: now,
+            disputedBy: actor.uid,
+            updatedAt: now,
+          },
+        });
+        summary = `Disregarded Q${targetIdx + 1} in "${quiz.title}"${disputeNote ? ` — ${disputeNote}` : ''}`;
+      } else if (mode === 'RESTORE') {
+        nextQ = {
+          ...existingQ,
+          isDisregarded: false,
+          disputeNote: '',
+          disputedAt: now,
+          disputedBy: actor.uid,
+          updatedAt: now,
+        };
+        ops.push({
+          type: 'patch',
+          path: `questions/${targetQId}`,
+          data: {
+            isDisregarded: false,
+            disputeNote: '',
+            disputedAt: now,
+            disputedBy: actor.uid,
+            updatedAt: now,
+          },
+        });
+        summary = `Restored Q${targetIdx + 1} into scoring for "${quiz.title}"`;
+      } else {
+        const nextOptions = Array.isArray(body.options)
+          ? body.options.map((opt) => (typeof opt === 'string' ? opt.trim() : '')).filter(Boolean)
+          : existingQ.options;
+        if (nextOptions.length < 2 || nextOptions.length !== existingQ.options.length) {
+          throw new WorkerHttpError(
+            'Provide the same number of non-empty answer options when updating an existing question key.',
+            400
+          );
+        }
+        const rawCorrectIdx =
+          body.correctOptionIndex !== undefined
+            ? Number(body.correctOptionIndex)
+            : existingQ.correctOptionIndex;
+        if (
+          !Number.isInteger(rawCorrectIdx) ||
+          rawCorrectIdx < 0 ||
+          rawCorrectIdx >= nextOptions.length
+        ) {
+          throw new WorkerHttpError('Select a valid correct answer option.', 400);
+        }
+        const nextStem =
+          typeof body.stem === 'string' && body.stem.trim().length >= 3
+            ? body.stem.trim()
+            : existingQ.stem;
+        const nextExplanation =
+          typeof body.explanation === 'string' ? body.explanation.trim() : existingQ.explanation;
+
+        nextQ = {
+          ...existingQ,
+          stem: nextStem,
+          options: nextOptions,
+          correctOptionIndex: rawCorrectIdx,
+          explanation: nextExplanation,
+          disputeNote: disputeNote || existingQ.disputeNote || '',
+          disputedAt: now,
+          disputedBy: actor.uid,
+          updatedAt: now,
+        };
+        ops.push(
+          {
+            type: 'patch',
+            path: `questions/${targetQId}`,
+            data: stripUndefined({
+              stem: nextStem,
+              options: nextOptions,
+              disputeNote: nextQ.disputeNote,
+              disputedAt: now,
+              disputedBy: actor.uid,
+              updatedAt: now,
+            }) as Record<string, unknown>,
+          },
+          {
+            type: 'patch',
+            path: `answer_keys/${targetQId}`,
+            data: {
+              correctOptionIndex: rawCorrectIdx,
+              explanation: nextExplanation,
+              updatedBy: actor.uid,
+              updatedAt: now,
+            },
+          }
+        );
+        summary = `Updated disputed Q${targetIdx + 1} (answer key → Option ${String.fromCharCode(65 + rawCorrectIdx)}) in "${quiz.title}"${disputeNote ? ` — ${disputeNote}` : ''}`;
+      }
+
+      updatedQuestions[targetIdx] = nextQ;
+      ops.push(
+        buildAuditLogOp({
+          actorId: actor.uid,
+          actorName: actor.user.fullName,
+          actorRole: actor.role,
+          action: 'QUESTION_DISPUTE_RESOLVED',
+          targetType: 'QUIZ',
+          targetId: quiz.id,
+          summary,
+          metadata: {
+            questionId: targetQId,
+            mode,
+            disputeNote: disputeNote || null,
+          },
+          now,
+        })
+      );
+
+      for (let i = 0; i < ops.length; i += 400) {
+        await store.batchWrite(ops.slice(i, i + 400));
+      }
+
+      // Fetch all live responses and re-grade target question if answer key changed
+      const respDocs = await store.queryCollection<WorkerLiveResponse>('live_responses', [
+        { field: 'quizId', op: 'EQUAL', value: quiz.id },
+      ]);
+      const allLiveResponses = respDocs.map((d) => d.data);
+      const patchedResponses = allLiveResponses.map((lr) => ({ ...lr }));
+
+      if (mode === 'UPDATE_KEY') {
+        const regradeOps: TransactionWriteOp[] = [];
+        for (let i = 0; i < patchedResponses.length; i += 1) {
+          const lr = patchedResponses[i];
+          if (lr.questionId !== targetQId) continue;
+          const effectiveTimeLimit = Math.max(
+            5,
+            nextQ.timerSeconds || quiz.config.defaultQuestionTimerSeconds || 45
+          );
+          const graded = gradeLiveResponse({
+            selectedOptionIndex: lr.selectedOptionIndex,
+            correctOptionIndex: nextQ.correctOptionIndex,
+            questionMarks: nextQ.marks,
+            timeLimitSeconds: effectiveTimeLimit,
+            responseTimeMs: lr.responseTimeMs,
+            scoring: quiz.config.scoring,
+          });
+          patchedResponses[i] = {
+            ...lr,
+            isCorrect: graded.isCorrect,
+            awardedMarks: graded.awardedMarks,
+            maxMarks: graded.maxMarks,
+            isGraded: true,
+          };
+          regradeOps.push({
+            type: 'patch',
+            path: `live_responses/${lr.id}`,
+            data: {
+              isCorrect: graded.isCorrect,
+              awardedMarks: graded.awardedMarks,
+              maxMarks: graded.maxMarks,
+              isGraded: true,
+            },
+          });
+        }
+        for (let i = 0; i < regradeOps.length; i += 400) {
+          await store.batchWrite(regradeOps.slice(i, i + 400));
+        }
+      }
+
+      let nextState: LiveQuizSessionState = liveState;
+      if (
+        mode === 'UPDATE_KEY' &&
+        liveState.answerRevealed &&
+        liveState.currentQuestionId === targetQId &&
+        liveState.revealedAnswerData
+      ) {
+        nextState = {
+          ...liveState,
+          revealedAnswerData: {
+            ...liveState.revealedAnswerData,
+            correctOptionIndex: nextQ.correctOptionIndex,
+            explanation: liveState.explanationVisible ? nextQ.explanation : null,
+          },
+          updatedAt: now,
+        };
+        await store.setDoc(`live_sessions/${quiz.id}`, toLiveSessionPayload(nextState));
+      }
+
+      await recomputeAndSyncLeaderboard({
+        store,
+        quiz,
+        questionsWithKeys: updatedQuestions,
+        liveState: nextState,
+        now,
+        forceWrite: true,
+        prefetchedResponses: patchedResponses,
       });
 
       return { liveState: nextState };

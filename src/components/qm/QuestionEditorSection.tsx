@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import {
+  AlertTriangle,
   ArrowDown,
   ArrowUp,
   BookmarkPlus,
@@ -19,12 +20,14 @@ import {
   reorderQuestions,
   updateQuestion,
 } from '../../services/quizCatalogService';
+import { QuestionDisputeModal } from './QuestionDisputeModal';
 
 interface QuestionEditorSectionProps {
   quiz: QuizEvent;
   questions: QuestionWithKey[];
   onRefresh: () => Promise<void>;
   onFeedback: (type: 'success' | 'error', text: string) => void;
+  onDisputeResolved?: () => void;
 }
 
 export function QuestionEditorSection({
@@ -32,6 +35,7 @@ export function QuestionEditorSection({
   questions,
   onRefresh,
   onFeedback,
+  onDisputeResolved,
 }: QuestionEditorSectionProps) {
   const { user } = useAuth();
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -48,6 +52,10 @@ export function QuestionEditorSection({
   const [saving, setSaving] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [previewIdx, setPreviewIdx] = useState(0);
+  const [disputeTarget, setDisputeTarget] = useState<{
+    question: QuestionWithKey;
+    questionNumber: number;
+  } | null>(null);
 
   const resetForm = () => {
     setEditingId(null);
@@ -380,14 +388,38 @@ export function QuestionEditorSection({
             {questions.map((q, index) => (
               <article
                 key={q.id}
-                className="rounded-sm border border-[#111B20]/15 dark:border-[#75838A]/30 bg-white dark:bg-[#172329] p-4 space-y-3 shadow-sm"
+                className={`rounded-sm border p-4 space-y-3 shadow-sm ${
+                  q.isDisregarded
+                    ? 'border-rose-500/40 bg-rose-50/40 dark:border-rose-400/35 dark:bg-rose-950/15'
+                    : 'border-[#111B20]/15 dark:border-[#75838A]/30 bg-white dark:bg-[#172329]'
+                }`}
               >
                 <div className="flex items-start justify-between gap-3">
-                  <div className="space-y-1">
-                    <div className="text-xs text-[#0F766E] dark:text-[#66D6CB] font-mono tabular-nums font-semibold">
-                      Q{index + 1} · {q.marks} marks · {q.timerSeconds}s
+                  <div className="space-y-1 min-w-0">
+                    <div className="flex flex-wrap items-center gap-2 text-xs font-mono tabular-nums font-semibold">
+                      <span className="text-[#0F766E] dark:text-[#66D6CB]">
+                        Q{index + 1} · {q.marks} marks · {q.timerSeconds}s
+                      </span>
+                      {q.isDisregarded && (
+                        <span className="rounded-sm border border-rose-500/40 bg-rose-100 px-1.5 py-0.5 font-sans text-[11px] font-semibold text-rose-800 dark:border-rose-400/40 dark:bg-rose-950/50 dark:text-rose-200">
+                          Disregarded from scoring
+                        </span>
+                      )}
                     </div>
-                    <p className="type-quiz-question text-[#111B20] dark:text-[#E8E8DE]">{q.stem}</p>
+                    <p
+                      className={`type-quiz-question ${
+                        q.isDisregarded
+                          ? 'text-[#5A6870] line-through dark:text-[#93A0A6]'
+                          : 'text-[#111B20] dark:text-[#E8E8DE]'
+                      }`}
+                    >
+                      {q.stem}
+                    </p>
+                    {q.isDisregarded && q.disputeNote && (
+                      <p className="text-xs text-rose-800 dark:text-rose-200">
+                        Reason: {q.disputeNote}
+                      </p>
+                    )}
                   </div>
                   <div className="flex items-center gap-1 shrink-0">
                     <button
@@ -463,6 +495,19 @@ export function QuestionEditorSection({
                   >
                     <BookmarkPlus className="h-3.5 w-3.5" aria-hidden="true" />
                     Save to Bank
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setDisputeTarget({
+                        question: q,
+                        questionNumber: index + 1,
+                      })
+                    }
+                    className="inline-flex min-h-[36px] items-center gap-1 rounded-sm border border-amber-600/35 bg-amber-50/80 dark:border-amber-400/35 dark:bg-amber-950/30 px-3 text-xs font-semibold text-amber-900 dark:text-amber-200 hover:bg-amber-100 dark:hover:bg-amber-950/50 transition-colors"
+                  >
+                    <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
+                    {q.isDisregarded ? 'Restore / Dispute' : 'Dispute / Disregard'}
                   </button>
                   <button
                     type="button"
@@ -562,6 +607,21 @@ export function QuestionEditorSection({
             </div>
           </div>
         </div>
+      )}
+
+      {disputeTarget && (
+        <QuestionDisputeModal
+          quizId={quiz.id}
+          question={disputeTarget.question}
+          questionNumber={disputeTarget.questionNumber}
+          quizCompleted={quiz.status === 'COMPLETED' || quiz.status === 'ARCHIVED'}
+          onClose={() => setDisputeTarget(null)}
+          onResolved={(_mode, message) => {
+            onFeedback('success', message);
+            onDisputeResolved?.();
+            void onRefresh();
+          }}
+        />
       )}
     </div>
   );

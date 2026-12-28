@@ -20,88 +20,18 @@ import type {
   QuizStatus,
   WebinarPlatform,
 } from '../../../shared/types';
+import { useAuth } from '../../context/AuthContext';
 import { listEventCoordinatorCandidates } from '../../services/eventService';
 import { FlyerImage } from '../common/FlyerImage';
 import { PhotoFrameCropper } from '../common/PhotoFrameCropper';
+import { UserSearchMultiSelect } from './UserSearchMultiSelect';
 
 interface EventFormModalProps {
   initialQuiz: QuizEvent | null;
   quizMasters: PublicUser[];
   onClose: () => void;
   onSave: (payload: Record<string, unknown>, existingId?: string) => Promise<void>;
-}
-
-function UserMultiPicker({
-  label,
-  hint,
-  candidates,
-  selectedIds,
-  onToggle,
-}: {
-  label: string;
-  hint?: string;
-  candidates: PublicUser[];
-  selectedIds: string[];
-  onToggle: (id: string) => void;
-}) {
-  const [search, setSearch] = useState('');
-  const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    if (!q) return candidates;
-    return candidates.filter(
-      (u) =>
-        u.fullName.toLowerCase().includes(q) ||
-        u.email.toLowerCase().includes(q) ||
-        (u.state ?? '').toLowerCase().includes(q) ||
-        (u.college ?? '').toLowerCase().includes(q)
-    );
-  }, [candidates, search]);
-
-  return (
-    <div>
-      <div className="flex items-baseline justify-between gap-2">
-        <p className="text-xs font-semibold text-[#5A6870] dark:text-[#A6B1B6]">{label}</p>
-        <span className="font-mono text-[11px] text-[#0F766E] dark:text-[#66D6CB]">
-          {selectedIds.length} selected
-        </span>
-      </div>
-      {hint && <p className="mt-0.5 text-[11px] text-[#5A6870] dark:text-[#93A0A6]">{hint}</p>}
-      {candidates.length > 6 && (
-        <input
-          type="search"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder="Filter by name, state, or college..."
-          className="mt-1.5 w-full min-h-[34px] rounded-sm border border-[#111B20]/15 dark:border-[#75838A]/30 bg-white dark:bg-[#172329] px-2.5 text-xs text-[#111B20] dark:text-[#E8E8DE]"
-        />
-      )}
-      {filtered.length === 0 ? (
-        <p className="mt-1.5 rounded-sm border border-dashed border-[#111B20]/20 dark:border-[#75838A]/30 px-3 py-2 text-xs text-[#5A6870] dark:text-[#93A0A6]">
-          No matching members for the selected event level.
-        </p>
-      ) : (
-        <div className="mt-1.5 max-h-36 overflow-y-auto space-y-1 rounded-sm border border-[#111B20]/15 dark:border-[#75838A]/30 bg-[#F4F5EF] dark:bg-[#111B20] p-2">
-          {filtered.map((user) => (
-            <label
-              key={user.id}
-              className="flex items-center gap-2 text-xs text-[#111B20] dark:text-[#E8E8DE] cursor-pointer py-1 px-1 hover:bg-white/70 dark:hover:bg-[#172329]/70 rounded-sm"
-            >
-              <input
-                type="checkbox"
-                checked={selectedIds.includes(user.id)}
-                onChange={() => onToggle(user.id)}
-                className="h-4 w-4 accent-[#B9D96B]"
-              />
-              <span className="font-medium truncate">{user.fullName}</span>
-              <span className="text-[11px] text-[#5A6870] dark:text-[#93A0A6] truncate">
-                {user.state || user.college || user.role}
-              </span>
-            </label>
-          ))}
-        </div>
-      )}
-    </div>
-  );
+  onUserCreated?: (user: PublicUser) => void;
 }
 
 export function EventFormModal({
@@ -109,7 +39,9 @@ export function EventFormModal({
   quizMasters,
   onClose,
   onSave,
+  onUserCreated,
 }: EventFormModalProps) {
+  const { user: currentUser } = useAuth();
   const [eventType, setEventType] = useState<EventType>(() => getEffectiveEventType(initialQuiz));
   const [title, setTitle] = useState(initialQuiz?.title ?? '');
   const [shortDescription, setShortDescription] = useState(initialQuiz?.shortDescription ?? '');
@@ -226,6 +158,7 @@ export function EventFormModal({
 
   // All org candidates for level-filtered pickers
   const [allUsers, setAllUsers] = useState<PublicUser[]>(quizMasters);
+  const [extraQuizMasters, setExtraQuizMasters] = useState<PublicUser[]>([]);
   useEffect(() => {
     let active = true;
     listEventCoordinatorCandidates()
@@ -239,6 +172,18 @@ export function EventFormModal({
       active = false;
     };
   }, []);
+
+  const handleCreatedUser = (created: PublicUser) => {
+    setAllUsers((prev) =>
+      prev.some((u) => u.id === created.id) ? prev : [...prev, created].sort((a, b) => a.fullName.localeCompare(b.fullName))
+    );
+    if (created.role === 'QUIZ_MASTER') {
+      setExtraQuizMasters((prev) =>
+        prev.some((u) => u.id === created.id) ? prev : [...prev, created]
+      );
+    }
+    onUserCreated?.(created);
+  };
 
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -267,12 +212,26 @@ export function EventFormModal({
     [allUsers, competitionScope, stateScope, collegeScope]
   );
 
+  const combinedQuizMasters = useMemo(() => {
+    const map = new Map<string, PublicUser>();
+    for (const u of quizMasters) map.set(u.id, u);
+    for (const u of extraQuizMasters) map.set(u.id, u);
+    return Array.from(map.values()).sort((a, b) => a.fullName.localeCompare(b.fullName));
+  }, [quizMasters, extraQuizMasters]);
+
   const levelQuizMasters = useMemo(() => {
-    const filtered = quizMasters.filter((u) =>
+    const filtered = combinedQuizMasters.filter((u) =>
       isUserEligibleForEventLevel(u, competitionScope, stateScope, collegeScope)
     );
-    return filtered.length > 0 ? filtered : quizMasters;
-  }, [quizMasters, competitionScope, stateScope, collegeScope]);
+    return filtered.length > 0 ? filtered : combinedQuizMasters;
+  }, [combinedQuizMasters, competitionScope, stateScope, collegeScope]);
+
+  const allKnownUsers = useMemo(() => {
+    const map = new Map<string, PublicUser>();
+    for (const u of combinedQuizMasters) map.set(u.id, u);
+    for (const u of allUsers) map.set(u.id, u);
+    return Array.from(map.values());
+  }, [allUsers, combinedQuizMasters]);
 
   const toggleId = (setter: React.Dispatch<React.SetStateAction<string[]>>, id: string) => {
     setter((prev) => (prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]));
@@ -289,7 +248,7 @@ export function EventFormModal({
 
   const buildCoordinatorDirectory = (): EventCoordinatorAssignment[] => {
     const userById = new Map<string, PublicUser>();
-    for (const u of [...allUsers, ...quizMasters]) userById.set(u.id, u);
+    for (const u of allKnownUsers) userById.set(u.id, u);
 
     const out: EventCoordinatorAssignment[] = [];
     const pushRole = (ids: string[], role: EventCoordinatorRole, defaultDesignation: string) => {
@@ -448,46 +407,46 @@ export function EventFormModal({
     }
   };
 
-  const labelClass = 'block text-xs font-semibold text-[#5A6870] dark:text-[#A6B1B6]';
+  const labelClass = 'block text-[11px] sm:text-xs font-semibold text-[#5A6870] dark:text-[#A6B1B6]';
   const inputClass =
-    'mt-1 w-full min-h-[42px] rounded-sm border border-[#111B20]/20 dark:border-[#75838A]/35 bg-[#F4F5EF] dark:bg-[#111B20] px-3 text-sm text-[#111B20] dark:text-[#E8E8DE] placeholder:text-[#5A6870] dark:placeholder:text-[#93A0A6] focus:border-[#0F766E] dark:focus:border-[#66D6CB] focus:outline-none';
+    'mt-1 w-full min-h-[38px] sm:min-h-[42px] rounded-sm border border-[#111B20]/20 dark:border-[#75838A]/35 bg-[#F4F5EF] dark:bg-[#111B20] px-2.5 sm:px-3 text-[13px] sm:text-sm text-[#111B20] dark:text-[#E8E8DE] placeholder:text-[#5A6870] dark:placeholder:text-[#93A0A6] focus:border-[#0F766E] dark:focus:border-[#66D6CB] focus:outline-none';
   const textareaClass =
-    'mt-1 w-full rounded-sm border border-[#111B20]/20 dark:border-[#75838A]/35 bg-[#F4F5EF] dark:bg-[#111B20] p-3 text-sm text-[#111B20] dark:text-[#E8E8DE] placeholder:text-[#5A6870] dark:placeholder:text-[#93A0A6] focus:border-[#0F766E] dark:focus:border-[#66D6CB] focus:outline-none';
+    'mt-1 w-full rounded-sm border border-[#111B20]/20 dark:border-[#75838A]/35 bg-[#F4F5EF] dark:bg-[#111B20] p-2.5 sm:p-3 text-[13px] sm:text-sm text-[#111B20] dark:text-[#E8E8DE] placeholder:text-[#5A6870] dark:placeholder:text-[#93A0A6] focus:border-[#0F766E] dark:focus:border-[#66D6CB] focus:outline-none';
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#111B20]/70 dark:bg-[#0C1317]/80 p-4 overflow-y-auto backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#111B20]/70 dark:bg-[#0C1317]/80 p-2 sm:p-4 overflow-y-auto backdrop-blur-sm"
       role="dialog"
       aria-modal="true"
       aria-labelledby="event-modal-title"
     >
-      <div className="my-8 flex max-h-[90vh] w-full max-w-4xl flex-col rounded-sm border border-[#111B20]/20 dark:border-[#75838A]/40 bg-white dark:bg-[#172329] shadow-2xl">
-        <div className="flex items-center justify-between border-b border-[#111B20]/15 dark:border-[#75838A]/30 bg-[#EAECE4] dark:bg-[#0C1317] px-6 py-4">
-          <h2 id="event-modal-title" className="type-card-title text-[#111B20] dark:text-[#E8E8DE]">
+      <div className="my-2 sm:my-8 flex max-h-[94vh] sm:max-h-[90vh] w-full max-w-4xl flex-col rounded-sm border border-[#111B20]/20 dark:border-[#75838A]/40 bg-white dark:bg-[#172329] shadow-2xl">
+        <div className="flex items-center justify-between border-b border-[#111B20]/15 dark:border-[#75838A]/30 bg-[#EAECE4] dark:bg-[#0C1317] px-3.5 py-3 sm:px-6 sm:py-4">
+          <h2 id="event-modal-title" className="text-base sm:text-xl font-bold text-[#111B20] dark:text-[#E8E8DE]">
             {initialQuiz ? 'Edit Event' : 'Create Event'}
           </h2>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close event form"
-            className="inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-sm text-[#5A6870] dark:text-[#93A0A6] hover:bg-white dark:hover:bg-[#172329] hover:text-[#111B20] dark:hover:text-[#E8E8DE]"
+            className="inline-flex min-h-[36px] min-w-[36px] sm:min-h-[40px] sm:min-w-[40px] items-center justify-center rounded-sm text-[#5A6870] dark:text-[#93A0A6] hover:bg-white dark:hover:bg-[#172329] hover:text-[#111B20] dark:hover:text-[#E8E8DE]"
           >
-            <X className="h-5 w-5" aria-hidden="true" />
+            <X className="h-4 w-4 sm:h-5 sm:w-5" aria-hidden="true" />
           </button>
         </div>
 
-        <form onSubmit={(e) => handleSubmit(e)} className="flex-1 overflow-y-auto px-6 py-5 space-y-6">
+        <form onSubmit={(e) => handleSubmit(e)} className="flex-1 overflow-y-auto px-3.5 py-3.5 sm:px-6 sm:py-5 space-y-4 sm:space-y-6">
           {error && (
             <div
               role="alert"
-              className="rounded-sm border border-rose-500/40 bg-rose-50 dark:bg-rose-950/35 px-4 py-3 text-xs font-medium text-rose-800 dark:text-rose-200"
+              className="rounded-sm border border-rose-500/40 bg-rose-50 dark:bg-rose-950/35 px-3 py-2.5 sm:px-4 sm:py-3 text-[11px] sm:text-xs font-medium text-rose-800 dark:text-rose-200"
             >
               {error}
             </div>
           )}
 
           {/* Core Common Fields */}
-          <section className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <section className="grid grid-cols-1 gap-3 sm:gap-4 sm:grid-cols-2">
             <div>
               <label htmlFor="ev-type" className={labelClass}>
                 Event Type *
@@ -638,11 +597,11 @@ export function EventFormModal({
 
           {/* Dynamic Event-Type Configuration Panel */}
           {eventType === 'QUIZ' && (
-            <section className="rounded-sm border border-[#0F766E]/30 bg-[#0F766E]/5 dark:bg-[#0F766E]/10 p-4 space-y-4">
-              <h3 className="type-sub-title text-[#111B20] dark:text-[#E8E8DE]">
+            <section className="rounded-sm border border-[#0F766E]/30 bg-[#0F766E]/5 dark:bg-[#0F766E]/10 p-3 sm:p-4 space-y-3 sm:space-y-4">
+              <h3 className="text-sm sm:text-base font-semibold text-[#111B20] dark:text-[#E8E8DE]">
                 Quiz Configuration
               </h3>
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+              <div className="grid grid-cols-1 gap-3 sm:gap-4 sm:grid-cols-3">
                 <div>
                   <label htmlFor="ev-quiz-start" className={labelClass}>
                     Quiz Date &amp; Start Time
@@ -678,19 +637,36 @@ export function EventFormModal({
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <UserMultiPicker
+              <div className="grid grid-cols-1 gap-3 sm:gap-4 sm:grid-cols-2">
+                <UserSearchMultiSelect
+                  id="ev-quiz-masters"
                   label="Assign Quiz Master(s)"
+                  placeholder="Search Quiz Masters..."
                   candidates={levelQuizMasters}
+                  allKnownUsers={allKnownUsers}
                   selectedIds={assignedQuizMasterIds}
+                  defaultNewUserRole="QUIZ_MASTER"
+                  defaultState={competitionScope === 'STATE_LEVEL' ? stateScope : ''}
+                  defaultCollege={competitionScope === 'INTERCOLLEGE' ? collegeScope : ''}
+                  defaultDesignation="Quiz Master"
+                  currentUser={currentUser}
                   onToggle={(id) => toggleId(setAssignedQuizMasterIds, id)}
+                  onUserCreated={handleCreatedUser}
                 />
-                <UserMultiPicker
+                <UserSearchMultiSelect
+                  id="ev-quiz-coordinators"
                   label="Assign Quiz Coordinator(s)"
-                  hint="Level-filtered organizational coordinators"
+                  placeholder="Search coordinators..."
                   candidates={levelCandidates}
+                  allKnownUsers={allKnownUsers}
                   selectedIds={quizCoordinatorIds}
+                  defaultNewUserRole="PARTICIPANT"
+                  defaultState={competitionScope === 'STATE_LEVEL' ? stateScope : ''}
+                  defaultCollege={competitionScope === 'INTERCOLLEGE' ? collegeScope : ''}
+                  defaultDesignation="Quiz Coordinator"
+                  currentUser={currentUser}
                   onToggle={(id) => toggleId(setQuizCoordinatorIds, id)}
+                  onUserCreated={handleCreatedUser}
                 />
               </div>
 
@@ -731,9 +707,9 @@ export function EventFormModal({
           )}
 
           {eventType === 'WEBINAR' && (
-            <section className="rounded-sm border border-sky-600/30 bg-sky-50/70 dark:bg-sky-950/20 p-4 space-y-4">
+            <section className="rounded-sm border border-sky-600/30 bg-sky-50/70 dark:bg-sky-950/20 p-3 sm:p-4 space-y-3 sm:space-y-4">
               <div className="flex items-center justify-between gap-2">
-                <h3 className="type-sub-title text-[#111B20] dark:text-[#E8E8DE]">
+                <h3 className="text-sm sm:text-base font-semibold text-[#111B20] dark:text-[#E8E8DE]">
                   Webinar Configuration
                 </h3>
                 <span className="inline-flex items-center gap-1 text-[11px] font-medium text-sky-800 dark:text-sky-300">
@@ -742,7 +718,7 @@ export function EventFormModal({
                 </span>
               </div>
 
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+              <div className="grid grid-cols-1 gap-3 sm:gap-4 sm:grid-cols-3">
                 <div>
                   <label htmlFor="ev-web-platform" className={labelClass}>
                     Webinar Platform
@@ -822,36 +798,63 @@ export function EventFormModal({
                 )}
               </div>
 
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-                <UserMultiPicker
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-3 sm:gap-4">
+                <UserSearchMultiSelect
+                  id="ev-webinar-hosts"
                   label="Webinar Host(s)"
+                  placeholder="Search hosts..."
                   candidates={levelCandidates}
+                  allKnownUsers={allKnownUsers}
                   selectedIds={webinarHostIds}
+                  defaultNewUserRole="PARTICIPANT"
+                  defaultState={competitionScope === 'STATE_LEVEL' ? stateScope : ''}
+                  defaultCollege={competitionScope === 'INTERCOLLEGE' ? collegeScope : ''}
+                  defaultDesignation="Webinar Host"
+                  currentUser={currentUser}
                   onToggle={(id) => toggleId(setWebinarHostIds, id)}
+                  onUserCreated={handleCreatedUser}
                 />
-                <UserMultiPicker
+                <UserSearchMultiSelect
+                  id="ev-webinar-speakers"
                   label="Speaker(s)"
+                  placeholder="Search speakers..."
                   candidates={levelCandidates}
+                  allKnownUsers={allKnownUsers}
                   selectedIds={webinarSpeakerIds}
+                  defaultNewUserRole="PARTICIPANT"
+                  defaultState={competitionScope === 'STATE_LEVEL' ? stateScope : ''}
+                  defaultCollege={competitionScope === 'INTERCOLLEGE' ? collegeScope : ''}
+                  defaultDesignation="Speaker"
+                  currentUser={currentUser}
                   onToggle={(id) => toggleId(setWebinarSpeakerIds, id)}
+                  onUserCreated={handleCreatedUser}
                 />
-                <UserMultiPicker
+                <UserSearchMultiSelect
+                  id="ev-webinar-coordinators"
                   label="Webinar Coordinator(s)"
+                  placeholder="Search coordinators..."
                   candidates={levelCandidates}
+                  allKnownUsers={allKnownUsers}
                   selectedIds={webinarCoordinatorIds}
+                  defaultNewUserRole="PARTICIPANT"
+                  defaultState={competitionScope === 'STATE_LEVEL' ? stateScope : ''}
+                  defaultCollege={competitionScope === 'INTERCOLLEGE' ? collegeScope : ''}
+                  defaultDesignation="Webinar Coordinator"
+                  currentUser={currentUser}
                   onToggle={(id) => toggleId(setWebinarCoordinatorIds, id)}
+                  onUserCreated={handleCreatedUser}
                 />
               </div>
             </section>
           )}
 
           {eventType === 'OFFLINE' && (
-            <section className="rounded-sm border border-amber-600/30 bg-amber-50/70 dark:bg-amber-950/20 p-4 space-y-4">
-              <h3 className="type-sub-title text-[#111B20] dark:text-[#E8E8DE]">
+            <section className="rounded-sm border border-amber-600/30 bg-amber-50/70 dark:bg-amber-950/20 p-3 sm:p-4 space-y-3 sm:space-y-4">
+              <h3 className="text-sm sm:text-base font-semibold text-[#111B20] dark:text-[#E8E8DE]">
                 Offline Event Configuration
               </h3>
 
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+              <div className="grid grid-cols-1 gap-3 sm:gap-4 sm:grid-cols-3">
                 <div>
                   <label htmlFor="ev-off-date" className={labelClass}>
                     Event Date
@@ -890,7 +893,7 @@ export function EventFormModal({
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-3 sm:gap-4 sm:grid-cols-2">
                 <div>
                   <label htmlFor="ev-venue-name" className={labelClass}>
                     Venue Name *
@@ -959,21 +962,29 @@ export function EventFormModal({
                 </div>
               </div>
 
-              <UserMultiPicker
+              <UserSearchMultiSelect
+                id="ev-offline-coordinators"
                 label="Offline Event Coordinator(s)"
-                hint="Level-filtered organizational coordinators"
+                placeholder="Search coordinators..."
                 candidates={levelCandidates}
+                allKnownUsers={allKnownUsers}
                 selectedIds={offlineCoordinatorIds}
+                defaultNewUserRole="PARTICIPANT"
+                defaultState={competitionScope === 'STATE_LEVEL' ? stateScope : ''}
+                defaultCollege={competitionScope === 'INTERCOLLEGE' ? collegeScope : ''}
+                defaultDesignation="Event Coordinator"
+                currentUser={currentUser}
                 onToggle={(id) => toggleId(setOfflineCoordinatorIds, id)}
+                onUserCreated={handleCreatedUser}
               />
             </section>
           )}
 
           {/* Dynamic Flyer Management */}
-          <section className="rounded-sm border border-[#111B20]/15 dark:border-[#75838A]/30 bg-[#F4F5EF] dark:bg-[#111B20] p-4 space-y-4">
+          <section className="rounded-sm border border-[#111B20]/15 dark:border-[#75838A]/30 bg-[#F4F5EF] dark:bg-[#111B20] p-3 sm:p-4 space-y-3 sm:space-y-4">
             <div className="flex items-start justify-between gap-3">
               <div>
-                <h3 className="type-sub-title text-[#111B20] dark:text-[#E8E8DE]">
+                <h3 className="text-sm sm:text-base font-semibold text-[#111B20] dark:text-[#E8E8DE]">
                   Dynamic event flyer (External HTTPS or Google Drive link)
                 </h3>
                 <p className="mt-0.5 text-xs leading-relaxed text-[#5A6870] dark:text-[#93A0A6]">
@@ -1017,7 +1028,7 @@ export function EventFormModal({
             )}
 
             {parsedFlyer.isValid && parsedFlyer.sourceType !== 'NONE' && (
-              <div className="grid grid-cols-1 gap-4 md:grid-cols-2 items-start">
+              <div className="grid grid-cols-1 gap-3 sm:gap-4 md:grid-cols-2 items-start">
                 <div className="space-y-2">
                   <div className="overflow-hidden rounded-sm border border-[#111B20]/15 dark:border-[#75838A]/30 bg-[#EAECE4] dark:bg-[#0C1317]">
                     <FlyerImage
@@ -1060,7 +1071,7 @@ export function EventFormModal({
           </section>
 
           {/* Eligibility, Registration Window & Capacity */}
-          <section className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <section className="grid grid-cols-1 gap-3 sm:gap-4 sm:grid-cols-2">
             <div>
               <label htmlFor="ev-elig" className={labelClass}>
                 Eligibility Criteria
@@ -1170,7 +1181,7 @@ export function EventFormModal({
           </section>
 
           {/* Contact, Instructions & Lifecycle */}
-          <section className="grid grid-cols-1 gap-4 sm:grid-cols-3 border-t border-[#111B20]/12 dark:border-[#75838A]/25 pt-4">
+          <section className="grid grid-cols-1 gap-3 sm:gap-4 sm:grid-cols-3 border-t border-[#111B20]/12 dark:border-[#75838A]/25 pt-4">
             <div>
               <label htmlFor="ev-cname" className={labelClass}>
                 Primary Contact Name
@@ -1253,11 +1264,11 @@ export function EventFormModal({
             </div>
           </section>
 
-          <div className="flex flex-wrap items-center justify-end gap-3 border-t border-[#111B20]/12 dark:border-[#75838A]/25 pt-4">
+          <div className="flex flex-wrap items-center justify-end gap-2 sm:gap-3 border-t border-[#111B20]/12 dark:border-[#75838A]/25 pt-3 sm:pt-4">
             <button
               type="button"
               onClick={onClose}
-              className="min-h-[42px] rounded-sm border border-[#111B20]/20 dark:border-[#75838A]/40 bg-[#F4F5EF] dark:bg-[#111B20] px-4 text-sm font-semibold text-[#111B20] dark:text-[#E8E8DE]"
+              className="min-h-[38px] sm:min-h-[42px] rounded-sm border border-[#111B20]/20 dark:border-[#75838A]/40 bg-[#F4F5EF] dark:bg-[#111B20] px-3 sm:px-4 text-xs sm:text-sm font-semibold text-[#111B20] dark:text-[#E8E8DE]"
             >
               Cancel
             </button>
@@ -1265,14 +1276,14 @@ export function EventFormModal({
               type="button"
               disabled={saving}
               onClick={(e) => handleSubmit(e, 'DRAFT')}
-              className="min-h-[42px] rounded-sm border border-[#111B20]/20 dark:border-[#75838A]/40 bg-[#F4F5EF] dark:bg-[#111B20] px-4 text-sm font-semibold text-[#3E4D54] dark:text-[#A6B1B6] disabled:opacity-60"
+              className="min-h-[38px] sm:min-h-[42px] rounded-sm border border-[#111B20]/20 dark:border-[#75838A]/40 bg-[#F4F5EF] dark:bg-[#111B20] px-3 sm:px-4 text-xs sm:text-sm font-semibold text-[#3E4D54] dark:text-[#A6B1B6] disabled:opacity-60"
             >
               Save as draft
             </button>
             <button
               type="submit"
               disabled={saving}
-              className="min-h-[42px] rounded-sm bg-[#B9D96B] px-5 text-sm font-semibold text-[#111B20] hover:bg-[#66D6CB] disabled:opacity-60 transition-colors"
+              className="min-h-[38px] sm:min-h-[42px] rounded-sm bg-[#B9D96B] px-4 sm:px-5 text-xs sm:text-sm font-semibold text-[#111B20] hover:bg-[#66D6CB] disabled:opacity-60 transition-colors"
             >
               {saving ? 'Saving...' : initialQuiz ? 'Save changes' : 'Create Event'}
             </button>

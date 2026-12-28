@@ -1077,5 +1077,29 @@ service cloud.firestore {
         || (isSignedIn() && isNotBanned() && existing().userId == request.auth.uid);
       allow create, update, delete: if false;
     }
+
+    // ------------------------------------------------------------------------
+    // 22. security_events — Adaptive security events (Worker writes; Global Admin reads)
+    // Zero browser create/update/delete; State Admins and non-admins denied.
+    // ------------------------------------------------------------------------
+    match /security_events/{eventId} {
+      allow get: if isValidId(eventId) && isGlobalAdmin();
+      allow list: if isGlobalAdmin();
+      allow create, update, delete: if false;
+    }
+
+    // ------------------------------------------------------------------------
+    // 23. security_honeytokens — Hashed honeytoken registry (Worker ONLY)
+    // ------------------------------------------------------------------------
+    match /security_honeytokens/{tokenId} {
+      allow read, write: if false;
+    }
+
+    // ------------------------------------------------------------------------
+    // 24. security_config — Adaptive security policy configuration (Worker ONLY)
+    // ------------------------------------------------------------------------
+    match /security_config/{configId} {
+      allow read, write: if false;
+    }
   }
 }

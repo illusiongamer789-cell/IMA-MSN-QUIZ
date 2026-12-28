@@ -37,7 +37,7 @@ import type {
 } from '../../shared/types';
 import { ApiError, triggerCsvDownload } from '../lib/api';
 import { handleFirestoreError, OperationType } from '../lib/firebase';
-import { workerPost } from '../lib/workerClient';
+import { workerGet, workerPost } from '../lib/workerClient';
 import {
   assertQuizMasterOrAdminAccess,
   getDbOrThrow,
@@ -449,47 +449,17 @@ export async function listQuizAppealsPage(options: {
   limit?: number;
   cursor?: string | null;
 }): Promise<PaginatedResponse<QuizAppealRecord>> {
-  const db = getDbOrThrow();
   const pageLimit = Math.max(1, Math.min(100, options.limit ?? 20));
-  const cursor = options.cursor ?? null;
-
-  try {
-    return await withIndexFallback<PaginatedResponse<QuizAppealRecord>>(
-      async () => {
-        let q: Query<DocumentData> = query(
-          collection(db, 'quiz_appeals'),
-          where('quizId', '==', options.quizId),
-          orderBy('createdAt', 'desc'),
-          orderBy(documentId(), 'desc')
-        );
-        if (cursor) {
-          const cursorDoc = await getDoc(doc(db, 'quiz_appeals', cursor));
-          if (cursorDoc.exists()) {
-            q = query(q, startAfter(cursorDoc));
-          }
-        }
-        const snap = await getDocs(query(q, limit(pageLimit + 1)));
-        const hasMore = snap.docs.length > pageLimit;
-        const items = snap.docs.slice(0, pageLimit).map((d) => d.data() as QuizAppealRecord);
-        return {
-          items,
-          nextCursor: hasMore && items.length > 0 ? items[items.length - 1].id : null,
-          hasMore,
-        };
-      },
-      async () => {
-        const snap = await getDocs(
-          query(collection(db, 'quiz_appeals'), where('quizId', '==', options.quizId), limit(200))
-        );
-        const sorted = snap.docs
-          .map((d) => d.data() as QuizAppealRecord)
-          .sort((a, b) => b.createdAt - a.createdAt || b.id.localeCompare(a.id));
-        return paginateArray(sorted, pageLimit, cursor);
-      }
-    );
-  } catch (err) {
-    handleFirestoreError(err, OperationType.LIST, `quiz_appeals?quizId=${options.quizId}`);
+  const params = new URLSearchParams({
+    quizId: options.quizId,
+    limit: String(pageLimit),
+  });
+  if (options.cursor) {
+    params.set('cursor', options.cursor);
   }
+  return workerGet<PaginatedResponse<QuizAppealRecord>>(
+    `/api/integrity/appeals?${params.toString()}`
+  );
 }
 
 export async function listQuizAppeals(
@@ -504,44 +474,16 @@ export async function listAdminAppealsPage(options?: {
   limit?: number;
   cursor?: string | null;
 }): Promise<PaginatedResponse<QuizAppealRecord>> {
-  const db = getDbOrThrow();
   const pageLimit = Math.max(1, Math.min(100, options?.limit ?? 20));
-  const cursor = options?.cursor ?? null;
-
-  try {
-    return await withIndexFallback<PaginatedResponse<QuizAppealRecord>>(
-      async () => {
-        let q: Query<DocumentData> = query(
-          collection(db, 'quiz_appeals'),
-          orderBy('createdAt', 'desc'),
-          orderBy(documentId(), 'desc')
-        );
-        if (cursor) {
-          const cursorDoc = await getDoc(doc(db, 'quiz_appeals', cursor));
-          if (cursorDoc.exists()) {
-            q = query(q, startAfter(cursorDoc));
-          }
-        }
-        const snap = await getDocs(query(q, limit(pageLimit + 1)));
-        const hasMore = snap.docs.length > pageLimit;
-        const items = snap.docs.slice(0, pageLimit).map((d) => d.data() as QuizAppealRecord);
-        return {
-          items,
-          nextCursor: hasMore && items.length > 0 ? items[items.length - 1].id : null,
-          hasMore,
-        };
-      },
-      async () => {
-        const snap = await getDocs(query(collection(db, 'quiz_appeals'), limit(200)));
-        const sorted = snap.docs
-          .map((d) => d.data() as QuizAppealRecord)
-          .sort((a, b) => b.createdAt - a.createdAt || b.id.localeCompare(a.id));
-        return paginateArray(sorted, pageLimit, cursor);
-      }
-    );
-  } catch (err) {
-    handleFirestoreError(err, OperationType.LIST, 'quiz_appeals');
+  const params = new URLSearchParams({
+    limit: String(pageLimit),
+  });
+  if (options?.cursor) {
+    params.set('cursor', options.cursor);
   }
+  return workerGet<PaginatedResponse<QuizAppealRecord>>(
+    `/api/integrity/appeals?${params.toString()}`
+  );
 }
 
 export async function listAdminAppeals(maxLimit = 20): Promise<QuizAppealRecord[]> {

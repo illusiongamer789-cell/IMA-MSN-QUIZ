@@ -60,6 +60,7 @@ import { AppealsManagementPanel } from '../components/admin/AppealsManagementPan
 import { ContactInquiriesPanel } from '../components/admin/ContactInquiriesPanel';
 import { EventFormModal } from '../components/admin/EventFormModal';
 import { IntegritySessionDrawer } from '../components/admin/IntegritySessionDrawer';
+import { SecurityCentrePanel } from '../components/admin/SecurityCentrePanel';
 import { TeamManagementPanel } from '../components/admin/TeamManagementPanel';
 import { UserManagementSection } from '../components/admin/UserManagementSection';
 import { WebinarAttendancePanel } from '../components/admin/WebinarAttendancePanel';
@@ -73,6 +74,7 @@ type AdminTab =
   | 'quiz-masters'
   | 'registrations'
   | 'oversight'
+  | 'security-centre'
   | 'approvals'
   | 'team'
   | 'inquiries'
@@ -682,6 +684,8 @@ export function AdminDashboard({ onNavigate }: AdminDashboardProps) {
     highCount: quizScopedIntegrity.filter((s) => s.riskCategory === 'HIGH').length,
   };
 
+  const canManageSecurityCentre =
+    user.role === 'ADMIN' && (user.isSuperAdmin === true || !(user.adminStateScope ?? '').trim());
   const totalUserCount = stats?.totalUsers ?? userCounts?.total ?? directoryUsers.length;
   const tabs: Array<{ id: AdminTab; label: string }> = [
     { id: 'overview', label: 'Overview' },
@@ -690,6 +694,9 @@ export function AdminDashboard({ onNavigate }: AdminDashboardProps) {
     { id: 'quiz-masters', label: 'Quiz Masters' },
     { id: 'registrations', label: 'Registrations' },
     { id: 'oversight', label: 'Oversight & Security' },
+    ...(canManageSecurityCentre
+      ? [{ id: 'security-centre' as AdminTab, label: 'Security Centre' }]
+      : []),
     { id: 'approvals', label: 'Result Approval' },
     { id: 'team', label: 'Team' },
     { id: 'inquiries', label: 'Inquiries' },
@@ -1867,6 +1874,9 @@ export function AdminDashboard({ onNavigate }: AdminDashboardProps) {
         </section>
       )}
 
+      {/* TAB: SECURITY CENTRE (AI & BOT PROTECTION — GLOBAL / SUPER ADMIN ONLY) */}
+      {activeTab === 'security-centre' && canManageSecurityCentre && <SecurityCentrePanel />}
+
       {/* TAB 7: AUDIT TRAIL */}
       {activeTab === 'audit' && (
         <section>
@@ -1934,6 +1944,15 @@ export function AdminDashboard({ onNavigate }: AdminDashboardProps) {
           quizMasters={quizMasters}
           onClose={() => setEventModalOpen(false)}
           onSave={handleSaveQuiz}
+          onUserCreated={(created) => {
+            if (created.role === 'QUIZ_MASTER') {
+              setQuizMasters((prev) =>
+                prev.some((q) => q.id === created.id)
+                  ? prev
+                  : [...prev, created].sort((a, b) => a.fullName.localeCompare(b.fullName))
+              );
+            }
+          }}
         />
       )}
 

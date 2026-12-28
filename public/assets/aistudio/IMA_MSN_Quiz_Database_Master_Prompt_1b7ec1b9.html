@@ -1,0 +1,517 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>IMA-MSN Quiz Database Master Prompt</title>
+</head>
+<body>
+<p>MASTER IMPLEMENTATION PROMPT: IMA-MSN QUIZ DATABASE OPTIMIZATION AND CLOUDFLARE D1 INTEGRATION</p>
+<p>You are working on the existing IMA-MSN Quiz Platform.</p>
+<p>Your task is to evaluate, configure, implement and validate a more efficient quiz database architecture using Cloudflare D1, while preserving the existing Firebase infrastructure and all working application features.</p>
+<p>This is an implementation task, not a theoretical architecture exercise. I want you to automate infrastructure provisioning, configuration, migrations, integration, deployment and verification wherever technically possible. Do not merely give me commands or instructions to execute manually.</p>
+<p>Minimize manual intervention and avoid unnecessary complexity, files, dependencies, services and infrastructure.</p>
+<p>PART 1 — UNDERSTAND THE EXISTING ARCHITECTURE</p>
+<p>Before making changes, thoroughly inspect the existing repository and deployed architecture.</p>
+<p>Existing infrastructure:</p>
+<p>- Frontend: React + TypeScript.</p>
+<p>- Authentication: Firebase Authentication.</p>
+<p>- Existing database: Cloud Firestore.</p>
+<p>- Hosting: Firebase Hosting.</p>
+<p>- Backend: Cloudflare Worker.</p>
+<p>- Worker name: ima-msn-quiz-api.</p>
+<p>- Deployment: GitHub Actions.</p>
+<p>- Firebase project: ima-msn-national.</p>
+<p>- Production website: https://ima-msn-national.web.app.</p>
+<p>The application already supports:</p>
+<p>- Super Admin, National Admin, State Admin, Content Editor and Quiz Master roles.</p>
+<p>- Quiz creation and management.</p>
+<p>- Question bank management.</p>
+<p>- Participant registration and enrolment.</p>
+<p>- Individual quizzes.</p>
+<p>- Synchronized live quizzes.</p>
+<p>- Server-controlled examination timers.</p>
+<p>- Question-wise answer submission.</p>
+<p>- Negative marking and scoring.</p>
+<p>- Live leaderboards.</p>
+<p>- Results generation and exports.</p>
+<p>- Examination integrity monitoring.</p>
+<p>- Participant data protection and PII handling.</p>
+<p>- Cloudflare Worker-based backend operations.</p>
+<p>Preserve the existing architecture wherever it is working correctly. Do not rebuild the application or unnecessarily replace existing services.</p>
+<p>MANDATORY PRELIMINARY AUDIT</p>
+<p>Inspect:</p>
+<p>- Existing Firestore collections and subcollections.</p>
+<p>- Every quiz-related Firestore read and write.</p>
+<p>- Existing quiz creation and configuration services.</p>
+<p>- Participant registration and enrolment.</p>
+<p>- Individual quiz lifecycle.</p>
+<p>- Live quiz lifecycle.</p>
+<p>- Response submission and autosave.</p>
+<p>- Timer management and recovery.</p>
+<p>- Scoring and result generation.</p>
+<p>- Leaderboard calculation.</p>
+<p>- Existing Worker routes and handlers.</p>
+<p>- Firebase Authentication verification.</p>
+<p>- Firestore security rules.</p>
+<p>- Existing GitHub Actions workflows.</p>
+<p>- Existing Wrangler configuration and Cloudflare secrets.</p>
+<p>Identify:</p>
+<p>- Excessive database reads and writes.</p>
+<p>- Duplicate reads and writes.</p>
+<p>- N+1 queries.</p>
+<p>- Unnecessary realtime listeners.</p>
+<p>- Repeated question retrieval.</p>
+<p>- Inefficient leaderboard calculations.</p>
+<p>- Duplicate response records.</p>
+<p>- Unnecessary timer persistence.</p>
+<p>- Oversized or redundant database documents.</p>
+<p>- Potential concurrency and race-condition problems.</p>
+<p>Do not assume a new database will automatically solve existing performance problems. First identify which improvements can be achieved through optimization alone.</p>
+<p>PART 2 — TARGET ARCHITECTURE</p>
+<p>The proposed architecture is:</p>
+<p>React Frontend → Existing Cloudflare Worker → Firebase + Cloudflare D1.</p>
+<p>Use the following division of responsibilities.</p>
+<p>A. FIREBASE / FIRESTORE — EXISTING PLATFORM INFRASTRUCTURE</p>
+<p>Retain Firebase for:</p>
+<p>- Authentication and identity.</p>
+<p>- User accounts.</p>
+<p>- Administrative roles and permissions.</p>
+<p>- State and college information.</p>
+<p>- Organization management.</p>
+<p>- General platform configuration.</p>
+<p>- Existing administrative data.</p>
+<p>- Question bank and quiz configuration initially.</p>
+<p>Do not migrate Firebase Authentication. Do not unnecessarily duplicate participant profile information in D1.</p>
+<p>B. CLOUDFLARE D1 — QUIZ OPERATIONAL DATABASE</p>
+<p>Introduce one D1 database named ima-msn-quiz-db.</p>
+<p>Use it for selected quiz operational data:</p>
+<p>- Quiz enrolments.</p>
+<p>- Participant-session assignments.</p>
+<p>- Quiz attempts.</p>
+<p>- Question-wise responses.</p>
+<p>- Submission state.</p>
+<p>- Recovery information.</p>
+<p>- Finalized results, after validation.</p>
+<p>Use Firebase UID as the participant identity reference. Do not duplicate unnecessary personal information such as mobile numbers, email addresses and profile details.</p>
+<p>C. CLOUDFLARE DURABLE OBJECTS — OPTIONAL FUTURE COMPONENT</p>
+<p>Do not implement Durable Objects immediately. First establish whether the existing live quiz architecture requires them.</p>
+<p>If useful after the initial audit, propose their use for:</p>
+<p>- Live quiz session coordination.</p>
+<p>- Synchronized question progression.</p>
+<p>- Authoritative session state.</p>
+<p>- WebSocket communication.</p>
+<p>- Live participant updates.</p>
+<p>- Session-level coordination.</p>
+<p>Do not introduce additional infrastructure without demonstrating a real technical benefit.</p>
+<p>PART 3 — AUTOMATIC CLOUDFLARE D1 PROVISIONING</p>
+<p>This is a mandatory requirement. I do not want to manually configure the database through the dashboard if Wrangler CLI or GitHub Actions can perform the task.</p>
+<p>Use the existing Cloudflare Wrangler CLI and existing Worker configuration.</p>
+<p>A. VERIFY EXISTING ACCESS</p>
+<p>First inspect:</p>
+<p>- Wrangler installation and version.</p>
+<p>- Cloudflare account authentication.</p>
+<p>- Existing Cloudflare account configuration.</p>
+<p>- Existing Worker deployment configuration.</p>
+<p>- Existing D1 databases.</p>
+<p>- Existing GitHub repository secrets.</p>
+<p>- Existing environment configuration.</p>
+<p>Do not assume authentication is available.</p>
+<p>If authenticated access is available, proceed with automated provisioning.</p>
+<p>If authentication is unavailable, identify the exact minimum authorization step required from me. Continue automating all other work that does not require authorization.</p>
+<p>Never ask me to paste private API tokens, passwords or Cloudflare credentials into chat or source code.</p>
+<p>B. CREATE THE DATABASE</p>
+<p>Use Wrangler to create ima-msn-quiz-db.</p>
+<p>Before creating it, check whether it already exists. If it exists, verify and reuse it.</p>
+<p>Retrieve the actual database ID from Cloudflare. Do not invent or hardcode a database ID.</p>
+<p>C. CONFIGURE THE EXISTING WORKER</p>
+<p>Add the D1 binding named QUIZ_DB.</p>
+<p>The configuration should conceptually resemble:</p>
+<p>[[d1_databases]]</p>
+<p>binding = &quot;QUIZ_DB&quot;</p>
+<p>database_name = &quot;ima-msn-quiz-db&quot;</p>
+<p>database_id = &quot;ACTUAL_DATABASE_ID&quot;</p>
+<p>migrations_dir = &quot;migrations&quot;</p>
+<p>Adapt the syntax to the existing Wrangler configuration format.</p>
+<p>Do not create duplicate Wrangler configuration files. Do not create a second Worker. Do not overwrite existing bindings, environment variables or secrets.</p>
+<p>Ensure development, staging and production configurations are clearly separated.</p>
+<p>D. AUTOMATED PROVISIONING</p>
+<p>Automate:</p>
+<p>1. D1 database creation.</p>
+<p>2. Database ID retrieval.</p>
+<p>3. Worker binding configuration.</p>
+<p>4. Migration directory creation.</p>
+<p>5. Initial schema creation.</p>
+<p>6. Staging migration execution.</p>
+<p>7. Schema verification.</p>
+<p>8. Worker connectivity testing.</p>
+<p>9. Production configuration preparation.</p>
+<p>Use Wrangler CLI wherever possible.</p>
+<p>Do not merely output commands for me to run if the environment permits actual execution.</p>
+<p>PART 4 — DATABASE SCHEMA DESIGN</p>
+<p>Design a lean, relational SQL schema. Do not create excessive tables or unnecessary abstractions.</p>
+<p>The initial proposed tables are:</p>
+<p>- quiz_enrollments — participant enrolment and status.</p>
+<p>- quiz_sessions — individual and live quiz sessions.</p>
+<p>- session_participants — participant-session assignments.</p>
+<p>- quiz_attempts — attempt lifecycle and recovery.</p>
+<p>- quiz_responses — question-wise submitted answers.</p>
+<p>- quiz_results — finalized examination results.</p>
+<p>Adapt the schema to the actual existing application data model.</p>
+<p>SCHEMA REQUIREMENTS</p>
+<p>- Use appropriate primary keys.</p>
+<p>- Use foreign keys where appropriate.</p>
+<p>- Add unique constraints.</p>
+<p>- Add indexes for frequently accessed queries.</p>
+<p>- Use consistent timestamps.</p>
+<p>- Use clear status enums or validated status values.</p>
+<p>- Avoid redundant fields.</p>
+<p>- Avoid storing the same information in multiple tables without a demonstrated reason.</p>
+<p>- Keep the schema concise and maintainable.</p>
+<p>Important constraints:</p>
+<p>1. Prevent duplicate enrolments.</p>
+<p>2. Prevent duplicate response records for the same participant, session and question where the existing quiz rules allow only one response.</p>
+<p>3. Preserve historical attempts.</p>
+<p>4. Support participant reconnection.</p>
+<p>5. Support incomplete and completed attempts.</p>
+<p>6. Preserve individual and synchronized live quiz modes.</p>
+<p>7. Preserve negative marking and existing scoring logic.</p>
+<p>8. Support administrative result exports.</p>
+<p>9. Preserve examination auditability.</p>
+<p>Do not change the existing examination rules merely to simplify database design.</p>
+<p>QUESTION AND ANSWER SECURITY</p>
+<p>- Never expose correct answers to participant-facing APIs.</p>
+<p>- Never trust client-submitted scores.</p>
+<p>- Never trust client-submitted participant IDs.</p>
+<p>- Validate all answer submissions on the server.</p>
+<p>- Derive the participant UID from the verified Firebase token.</p>
+<p>- Preserve server-authoritative submission timestamps.</p>
+<p>PART 5 — WORKER INTEGRATION</p>
+<p>Use the existing Cloudflare Worker as the only privileged database access layer.</p>
+<p>Do not connect the frontend directly to D1. Do not expose database credentials or privileged bindings to the browser.</p>
+<p>AUTHENTICATION</p>
+<p>Continue using Firebase Authentication.</p>
+<p>The frontend should send the Firebase ID token.</p>
+<p>The Worker must:</p>
+<p>1. Verify the token.</p>
+<p>2. Derive the authenticated UID.</p>
+<p>3. Check the required role and permissions.</p>
+<p>4. Validate the request.</p>
+<p>5. Execute the appropriate database operation.</p>
+<p>6. Return only authorized information.</p>
+<p>Do not trust a UID supplied independently by the client. Preserve existing role-based access control.</p>
+<p>SERVICE ARCHITECTURE</p>
+<p>Inspect the existing services first. Reuse existing modules and avoid creating duplicate abstractions.</p>
+<p>If necessary, organize database operations into focused services for:</p>
+<p>- Enrolments.</p>
+<p>- Sessions.</p>
+<p>- Attempts.</p>
+<p>- Responses.</p>
+<p>- Results.</p>
+<p>The frontend should continue using the existing Worker API pattern. The frontend should not need to know whether quiz data is stored in Firestore or D1.</p>
+<p>API REQUIREMENTS</p>
+<p>Preserve existing API compatibility wherever possible.</p>
+<p>Implement or adapt operations for:</p>
+<p>- Registering participants.</p>
+<p>- Removing or cancelling enrolments.</p>
+<p>- Creating sessions.</p>
+<p>- Assigning participants.</p>
+<p>- Starting attempts.</p>
+<p>- Retrieving attempt state.</p>
+<p>- Submitting responses.</p>
+<p>- Recovering attempts.</p>
+<p>- Finalizing attempts.</p>
+<p>- Calculating results.</p>
+<p>- Retrieving leaderboards.</p>
+<p>- Exporting results.</p>
+<p>Use transactions or appropriate atomic operations where consistency requires them.</p>
+<p>Implement idempotency for answer submissions and other retryable operations. Repeated requests must not create duplicate records or corrupt attempt state.</p>
+<p>PART 6 — PERFORMANCE OPTIMIZATION</p>
+<p>The primary expected workload is approximately 50–100 simultaneous participants. The architecture must remain stable under this workload. Use this as the initial performance target, not as an unsupported guarantee.</p>
+<p>A. QUESTION LOADING</p>
+<p>- Retrieve authorized quiz content efficiently.</p>
+<p>- Avoid fetching all questions repeatedly.</p>
+<p>- Cache immutable question content where appropriate.</p>
+<p>- Never cache or expose answer keys in participant-facing contexts.</p>
+<p>B. ANSWER SUBMISSION</p>
+<p>When a participant submits an answer:</p>
+<p>1. Verify authentication.</p>
+<p>2. Verify session and attempt status.</p>
+<p>3. Verify the question belongs to the authorized quiz.</p>
+<p>4. Validate the answer format.</p>
+<p>5. Verify the submission deadline.</p>
+<p>6. Persist the response.</p>
+<p>7. Record the authoritative timestamp.</p>
+<p>8. Return the submission result.</p>
+<p>Avoid unnecessary repeated database queries. Use safe batching or prepared statements where appropriate.</p>
+<p>C. TIMER OPTIMIZATION</p>
+<p>Do not persist a timer countdown every second.</p>
+<p>Use server-authoritative timestamps and deadlines. Persist meaningful timer transitions only.</p>
+<p>The participant interface may display a locally calculated countdown, but the server must enforce the actual deadline.</p>
+<p>Preserve existing quiz-master timer adjustment functionality, including any supported changes during an ongoing examination.</p>
+<p>D. LEADERBOARD OPTIMIZATION</p>
+<p>- Avoid recalculating the entire leaderboard for every answer.</p>
+<p>- Use efficient aggregation or controlled refresh intervals.</p>
+<p>- Ensure ranking and tie-breaking rules remain unchanged.</p>
+<p>- Do not expose unauthorized participant information.</p>
+<p>E. RECONNECTION</p>
+<p>If a participant refreshes the page or temporarily loses connectivity:</p>
+<p>- Recover the existing attempt.</p>
+<p>- Retrieve saved responses.</p>
+<p>- Restore timer state.</p>
+<p>- Prevent duplicate attempts.</p>
+<p>- Prevent duplicate submissions.</p>
+<p>- Preserve the authoritative examination deadline.</p>
+<p>PART 7 — FIRESTORE MIGRATION AND DATA SAFETY</p>
+<p>Do not immediately move all production quiz data. Use a gradual migration strategy.</p>
+<p>STAGE 1: AUDIT</p>
+<p>Identify every Firestore collection and field associated with quiz operations. Document the current source of truth for each data type.</p>
+<p>STAGE 2: STAGING IMPLEMENTATION</p>
+<p>Implement D1 in a separate staging environment. Use synthetic test records only in staging. Do not introduce fake records into production.</p>
+<p>STAGE 3: PILOT</p>
+<p>Run the new D1 implementation with a test quiz.</p>
+<p>Verify:</p>
+<p>- Participant enrolment.</p>
+<p>- Attempt creation.</p>
+<p>- Question retrieval.</p>
+<p>- Answer submission.</p>
+<p>- Timer recovery.</p>
+<p>- Final submission.</p>
+<p>- Scoring.</p>
+<p>- Results.</p>
+<p>- Exports.</p>
+<p>STAGE 4: PRODUCTION MIGRATION DECISION</p>
+<p>Only after successful validation should you propose moving production quiz operations to D1.</p>
+<p>Require explicit approval before:</p>
+<p>- Switching production writes.</p>
+<p>- Switching production reads.</p>
+<p>- Migrating historical records.</p>
+<p>- Removing old Firestore fields or collections.</p>
+<p>- Disabling existing production services.</p>
+<p>Do not silently dual-write production data to both databases.</p>
+<p>If temporary dual-writing is proposed for migration verification, design it explicitly, with reconciliation and failure handling.</p>
+<p>HISTORICAL DATA</p>
+<p>Preserve:</p>
+<p>- Existing registrations.</p>
+<p>- Historical quiz attempts.</p>
+<p>- Responses.</p>
+<p>- Results.</p>
+<p>- Audit records.</p>
+<p>- Participant records.</p>
+<p>Never wipe or recreate the production database. Never execute destructive SQL automatically. Prepare backup, migration verification and rollback procedures.</p>
+<p>PART 8 — DATABASE SANITIZATION AND OPTIMIZATION</p>
+<p>Audit the existing Firestore schema and the proposed D1 schema.</p>
+<p>Identify:</p>
+<p>- Redundant fields.</p>
+<p>- Duplicate records.</p>
+<p>- Unused fields.</p>
+<p>- Obsolete collections.</p>
+<p>- Unnecessary nested objects.</p>
+<p>- Duplicate timestamps.</p>
+<p>- Redundant calculated values.</p>
+<p>- Unnecessary metadata.</p>
+<p>- Inefficient indexes.</p>
+<p>- Oversized documents.</p>
+<p>Cross-reference field usage against:</p>
+<p>- Frontend components.</p>
+<p>- Worker handlers.</p>
+<p>- TypeScript interfaces.</p>
+<p>- Exports.</p>
+<p>- Result generation.</p>
+<p>- Admin dashboards.</p>
+<p>- Historical reporting.</p>
+<p>- Security and audit requirements.</p>
+<p>Remove only fields proven to be unnecessary.</p>
+<p>Do not delete historical, security-related or legally relevant information.</p>
+<p>Create a concise canonical schema with consistent naming, types, timestamps and status values.</p>
+<p>Optimize database access without sacrificing correctness. Do not make destructive changes without explicit approval.</p>
+<p>PART 9 — GITHUB ACTIONS AUTOMATION</p>
+<p>Use the existing GitHub Actions deployment infrastructure. Do not create a competing deployment pipeline.</p>
+<p>Automate D1 migrations through Wrangler.</p>
+<p>The workflow should:</p>
+<p>1. Install the correct dependencies.</p>
+<p>2. Run frontend linting.</p>
+<p>3. Run Worker linting.</p>
+<p>4. Run existing tests.</p>
+<p>5. Run new D1 tests.</p>
+<p>6. Build the frontend.</p>
+<p>7. Build the Worker.</p>
+<p>8. Apply staging migrations.</p>
+<p>9. Verify staging schema.</p>
+<p>10. Deploy the staging Worker.</p>
+<p>11. Perform staging health checks.</p>
+<p>12. Require production environment approval before production migrations and deployment.</p>
+<p>13. Apply production migrations.</p>
+<p>14. Deploy the production Worker.</p>
+<p>15. Verify the deployed database binding and Worker health.</p>
+<p>Production migrations must not run if validation or tests fail.</p>
+<p>Use existing GitHub secrets wherever possible.</p>
+<p>If a new secret is genuinely required, identify it and configure the workflow to use it without exposing its value.</p>
+<p>Do not print credentials in CI logs.</p>
+<p>Pin or consistently manage dependency versions.</p>
+<p>Keep package.json and package-lock.json synchronized.</p>
+<p>Do not replace npm ci with npm install merely to bypass dependency problems.</p>
+<p>Preserve the existing Firebase Hosting deployment and Cloudflare Worker deployment.</p>
+<p>PART 10 — LOAD TESTING</p>
+<p>The initial target is 100 simultaneous participants.</p>
+<p>Design realistic tests.</p>
+<p>Example workload:</p>
+<p>- 100 participants.</p>
+<p>- 30 questions per participant.</p>
+<p>- Concurrent quiz starts.</p>
+<p>- Concurrent answer submissions.</p>
+<p>- Simultaneous final submissions.</p>
+<p>- Participant refreshes.</p>
+<p>- Temporary network disconnections.</p>
+<p>- Reconnection and attempt recovery.</p>
+<p>- Leaderboard requests.</p>
+<p>- Quiz-master timer adjustments.</p>
+<p>Measure:</p>
+<p>- API latency: p50, p95 and p99.</p>
+<p>- D1 query latency.</p>
+<p>- Failed requests.</p>
+<p>- Retry frequency.</p>
+<p>- Write contention.</p>
+<p>- Database errors.</p>
+<p>- Duplicate responses.</p>
+<p>- Lost responses.</p>
+<p>- Incorrect results.</p>
+<p>- Recovery correctness.</p>
+<p>Do not claim that the system supports 100 simultaneous participants unless the tests actually demonstrate it.</p>
+<p>Cloudflare D1 uses SQLite-based storage and has concurrency characteristics that must be measured.</p>
+<p>If D1 becomes a write bottleneck, evaluate alternatives rather than forcing the architecture.</p>
+<p>Do not introduce MongoDB, Neon, Supabase or another database without a demonstrated need.</p>
+<p>PART 11 — TESTING AND REGRESSION PREVENTION</p>
+<p>Preserve all existing functionality.</p>
+<p>Run the repository&#x27;s actual available test scripts.</p>
+<p>At minimum, validate:</p>
+<p>- Frontend lint.</p>
+<p>- Worker lint.</p>
+<p>- ESLint.</p>
+<p>- Existing unit and integration tests.</p>
+<p>- Worker tests.</p>
+<p>- Frontend build.</p>
+<p>- Worker build.</p>
+<p>- D1 migration tests.</p>
+<p>- Authentication tests.</p>
+<p>- Authorization tests.</p>
+<p>- Duplicate submission tests.</p>
+<p>- Timer tests.</p>
+<p>- Result calculation tests.</p>
+<p>- Recovery tests.</p>
+<p>- Export tests.</p>
+<p>Add tests for:</p>
+<p>- Unauthorized D1 access.</p>
+<p>- Duplicate enrolment.</p>
+<p>- Duplicate responses.</p>
+<p>- Invalid session submissions.</p>
+<p>- Expired attempts.</p>
+<p>- Concurrent submissions.</p>
+<p>- Repeated requests.</p>
+<p>- Invalid participant IDs.</p>
+<p>- Unauthorized result access.</p>
+<p>- Database failures.</p>
+<p>- Migration rollback/recovery where applicable.</p>
+<p>Ensure existing individual and live quiz functionality continues working.</p>
+<p>Do not weaken Firestore security rules or Worker authorization to make the new integration easier.</p>
+<p>PART 12 — IMPLEMENTATION DISCIPLINE</p>
+<p>Follow these rules throughout the task.</p>
+<p>1. Inspect before modifying.</p>
+<p>2. Reuse existing working services.</p>
+<p>3. Avoid unnecessary new files.</p>
+<p>4. Avoid duplicate API handlers.</p>
+<p>5. Avoid duplicate database access layers.</p>
+<p>6. Avoid unnecessary dependencies.</p>
+<p>7. Do not introduce paid services without approval.</p>
+<p>8. Do not expose secrets.</p>
+<p>9. Do not invent configuration values.</p>
+<p>10. Do not delete production records.</p>
+<p>11. Do not change unrelated application functionality.</p>
+<p>12. Do not claim successful deployment without verifying it.</p>
+<p>13. Do not replace working features with incomplete placeholders.</p>
+<p>14. Do not use mock data in production.</p>
+<p>15. Keep all changes maintainable and documented.</p>
+<p>If an operation requires my authorization, stop only that operation and clearly identify the minimum required action. Continue with all safe work that can proceed.</p>
+<p>If you encounter an issue, diagnose and resolve it instead of silently bypassing it.</p>
+<p>Do not repeatedly perform broad codebase audits after the initial audit. Reuse the findings and keep subsequent changes focused to minimize unnecessary model processing and development overhead.</p>
+<p>PART 13 — REQUIRED EXECUTION SEQUENCE</p>
+<p>Execute the task in the following order.</p>
+<p>PHASE 1: READ-ONLY AUDIT</p>
+<p>Inspect the complete existing architecture and identify performance issues. Produce a concise audit and proposed migration boundary.</p>
+<p>PHASE 2: INFRASTRUCTURE PROVISIONING</p>
+<p>Use Wrangler to create or reuse the D1 database. Configure the Worker binding and staging environment. Automate wherever possible.</p>
+<p>PHASE 3: SCHEMA AND MIGRATIONS</p>
+<p>Design the schema, create versioned SQL migrations and apply them to staging. Verify the schema.</p>
+<p>PHASE 4: BACKEND IMPLEMENTATION</p>
+<p>Integrate D1 through the existing Worker. Implement the necessary database services and endpoints. Retain Firebase authentication and authorization.</p>
+<p>PHASE 5: FRONTEND INTEGRATION</p>
+<p>Update existing frontend services only where required. Preserve existing user interfaces and functionality.</p>
+<p>PHASE 6: AUTOMATED CI/CD</p>
+<p>Integrate migration and deployment steps into the existing GitHub Actions workflow. Ensure production protection and rollback readiness.</p>
+<p>PHASE 7: TESTING</p>
+<p>Run regression tests, database tests and 100-participant load tests.</p>
+<p>PHASE 8: PRODUCTION READINESS</p>
+<p>Prepare the production migration plan. Do not switch production quiz operations without explicit approval.</p>
+<p>PART 14 — REQUIRED FINAL REPORT</p>
+<p>At completion, provide a clear report containing:</p>
+<p>1. ARCHITECTURE</p>
+<p>- Previous architecture.</p>
+<p>- Implemented architecture.</p>
+<p>- Final division of responsibilities between Firebase and D1.</p>
+<p>2. INFRASTRUCTURE</p>
+<p>- D1 database name.</p>
+<p>- Verified database ID.</p>
+<p>- Worker binding.</p>
+<p>- Staging configuration.</p>
+<p>- Production configuration status.</p>
+<p>3. FILES CHANGED</p>
+<p>List every important file created or modified and its purpose.</p>
+<p>4. DATABASE</p>
+<p>- Tables created.</p>
+<p>- Indexes created.</p>
+<p>- Constraints implemented.</p>
+<p>- Migrations applied.</p>
+<p>- Schema verification results.</p>
+<p>5. BACKEND</p>
+<p>- Worker services updated.</p>
+<p>- API routes updated.</p>
+<p>- Authentication and authorization status.</p>
+<p>6. AUTOMATION</p>
+<p>- Wrangler provisioning status.</p>
+<p>- GitHub Actions changes.</p>
+<p>- Migration workflow.</p>
+<p>- Required GitHub secrets or environment configuration.</p>
+<p>7. TESTING</p>
+<p>- Tests executed.</p>
+<p>- Tests passed and failed.</p>
+<p>- Build results.</p>
+<p>- Load-test results.</p>
+<p>- Measured latency and errors.</p>
+<p>8. MIGRATION</p>
+<p>- Firestore data retained.</p>
+<p>- Data migration status.</p>
+<p>- Production cutover status.</p>
+<p>- Rollback plan.</p>
+<p>9. MANUAL ACTIONS</p>
+<p>List only the actions that genuinely require my intervention.</p>
+<p>10. REMAINING RISKS</p>
+<p>Clearly identify unresolved technical limitations.</p>
+<p>FINAL OBJECTIVE</p>
+<p>Build a lean, reliable and maintainable quiz database architecture for IMA-MSN.</p>
+<p>The initial expected workload is 50–100 simultaneous participants.</p>
+<p>The priority is:</p>
+<p>1. Stable examination experience.</p>
+<p>2. Reliable answer persistence.</p>
+<p>3. Accurate server-authoritative scoring.</p>
+<p>4. Minimal unnecessary database reads and writes.</p>
+<p>5. Fast participant access.</p>
+<p>6. Simple database administration.</p>
+<p>7. Automated infrastructure setup.</p>
+<p>8. Minimal manual configuration.</p>
+<p>9. Low infrastructure cost.</p>
+<p>10. Preservation of all existing platform functionality.</p>
+<p>I want you to actually execute the infrastructure setup through Wrangler and GitHub Actions wherever access permits. Do not stop at providing documentation or commands.</p>
+<p>However, never sacrifice production data safety or security for automation.</p>
+<p>Start with Phase 1: inspect the repository and report the actual findings. Then proceed through the implementation sequence, obtaining approval only for operations that could affect production data or live quiz traffic.</p>
+</body>
+</html>

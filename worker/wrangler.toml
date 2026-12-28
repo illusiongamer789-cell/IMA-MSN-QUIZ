@@ -1,8 +1,13 @@
 # ==============================================================================
-# IMA MSN NATIONAL COUNCIL 2026 — CLOUDFLARE WORKER (FREE PLAN)
+# IMA MSN NATIONAL COUNCIL 2026 — CLOUDFLARE WORKER
 # Authoritative backend API verifying Firebase Auth ID Tokens and reading/writing
 # Cloud Firestore via Google REST API v1 + Service Account RS256 OAuth2.
-# Zero paid Cloudflare add-ons (no D1, no KV, no Durable Objects).
+#
+# Cloudflare D1 (`QUIZ_DB`) integration is staged opt-in and non-destructive:
+#   - Production remains on `QUIZ_DB_MODE = "firestore"` until cutover approval.
+#   - Do NOT commit a placeholder/fake `database_id` (that breaks `wrangler deploy`).
+#   - Run `node worker/scripts/provision-d1.mjs --env staging` (or production)
+#     with CLOUDFLARE_API_TOKEN + CLOUDFLARE_ACCOUNT_ID to obtain the real UUID.
 # ==============================================================================
 
 name = "ima-msn-quiz-api"
@@ -14,6 +19,43 @@ workers_dev = true
 FIREBASE_PROJECT_ID = "ima-msn-national"
 FIREBASE_DATABASE_ID = "ai-studio-imamsnnationalco-8676cee7-b2d6-4360-a0ce-bbae1ccf5204"
 ALLOWED_ORIGINS = "https://ima-msn-national.web.app,https://ima-msn-national.firebaseapp.com,https://ais-dev-7cgwtkhyaxfylt57hjck7y-835887222787.asia-southeast1.run.app,https://ais-pre-7cgwtkhyaxfylt57hjck7y-835887222787.asia-southeast1.run.app,http://localhost:3000,http://127.0.0.1:3000"
+HONEYTOKEN_DETECTION_ENABLED = "true"
+SECURITY_MONITOR_ONLY = "true"
+SECURITY_AUTO_CONTAINMENT_ENABLED = "false"
+SECURITY_EVENT_RETENTION_DAYS = "90"
+QUIZ_DB_MODE = "firestore"
+
+# Uncomment ONLY after `ima-msn-quiz-db` is provisioned and replace with the real UUID:
+# [[d1_databases]]
+# binding = "QUIZ_DB"
+# database_name = "ima-msn-quiz-db"
+# database_id = "<REAL_CLOUDFLARE_D1_UUID>"
+# migrations_dir = "migrations"
+
+# ==============================================================================
+# STAGING ENVIRONMENT (ISOLATED FROM PRODUCTION)
+# Deploy with: npx wrangler@4.177.0 deploy --config worker/wrangler.toml --env staging
+# ==============================================================================
+[env.staging]
+name = "ima-msn-quiz-api-staging"
+workers_dev = true
+
+[env.staging.vars]
+FIREBASE_PROJECT_ID = "ima-msn-national"
+FIREBASE_DATABASE_ID = "ai-studio-imamsnnationalco-8676cee7-b2d6-4360-a0ce-bbae1ccf5204"
+ALLOWED_ORIGINS = "https://ima-msn-national.web.app,https://ais-dev-7cgwtkhyaxfylt57hjck7y-835887222787.asia-southeast1.run.app,http://localhost:3000,http://127.0.0.1:3000"
+HONEYTOKEN_DETECTION_ENABLED = "true"
+SECURITY_MONITOR_ONLY = "true"
+SECURITY_AUTO_CONTAINMENT_ENABLED = "false"
+SECURITY_EVENT_RETENTION_DAYS = "90"
+QUIZ_DB_MODE = "d1"
+
+# Uncomment ONLY after `ima-msn-quiz-db-staging` is provisioned with a real UUID:
+# [[env.staging.d1_databases]]
+# binding = "QUIZ_DB"
+# database_name = "ima-msn-quiz-db-staging"
+# database_id = "<REAL_STAGING_D1_UUID>"
+# migrations_dir = "migrations"
 
 # Configure sensitive credentials via `wrangler secret put` (never commit secrets):
 #   npx wrangler secret put FIREBASE_SERVICE_ACCOUNT_EMAIL
@@ -23,3 +65,4 @@ ALLOWED_ORIGINS = "https://ima-msn-national.web.app,https://ima-msn-national.fir
 #   npx wrangler secret put PHONE_LOOKUP_HMAC_KEY_V1
 #   npx wrangler secret put PHONE_ENCRYPTION_ACTIVE_VERSION
 #   npx wrangler secret put PHONE_LOOKUP_ACTIVE_VERSION
+#   npx wrangler secret put HONEYTOKEN_SECRET

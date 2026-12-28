@@ -452,6 +452,63 @@
         "updatedAt": { "type": "number" }
       },
       "required": ["digest", "userId", "lookupVersion", "createdAt", "updatedAt"]
+    },
+    "SecurityEvent": {
+      "title": "SecurityEvent",
+      "description": "Server-controlled adaptive security event (honeytokens, bot signals, enumeration). Worker writes ONLY; Global Admin reads ONLY.",
+      "type": "object",
+      "properties": {
+        "eventId": { "type": "string", "minLength": 1, "maxLength": 300, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "eventType": { "type": "string", "maxLength": 64 },
+        "severity": { "type": "string", "enum": ["INFORMATIONAL", "LOW", "MEDIUM", "HIGH", "CRITICAL"] },
+        "timestamp": { "type": "number" },
+        "sourceClassification": { "type": "string", "maxLength": 64 },
+        "detectionMethod": { "type": "string", "maxLength": 64 },
+        "tokenId": { "type": "string", "maxLength": 300 },
+        "endpointCategory": { "type": "string", "maxLength": 64 },
+        "requestId": { "type": "string", "maxLength": 120 },
+        "authenticatedUserId": { "type": "string", "maxLength": 300 },
+        "clientKeyHash": { "type": "string", "maxLength": 64 },
+        "riskScore": { "type": "number" },
+        "actionTaken": { "type": "string", "maxLength": 64 },
+        "investigationStatus": { "type": "string", "enum": ["OPEN", "INVESTIGATING", "RESOLVED", "FALSE_POSITIVE"] },
+        "detectionReason": { "type": "string", "maxLength": 1000 },
+        "metadata": { "type": "object" },
+        "investigationNotes": { "type": "string", "maxLength": 1500 },
+        "expiresAt": { "type": "number" }
+      },
+      "required": ["eventId", "eventType", "severity", "timestamp", "requestId", "clientKeyHash", "riskScore", "actionTaken", "investigationStatus", "expiresAt"]
+    },
+    "SecurityHoneytoken": {
+      "title": "SecurityHoneytoken",
+      "description": "Server-only hashed honeytoken metadata. Never stores plaintext tokens; zero browser access.",
+      "type": "object",
+      "properties": {
+        "tokenId": { "type": "string", "minLength": 1, "maxLength": 300, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "label": { "type": "string", "maxLength": 120 },
+        "decoyType": { "type": "string", "maxLength": 64 },
+        "tokenHash": { "type": "string", "maxLength": 128 },
+        "tokenHint": { "type": "string", "maxLength": 32 },
+        "status": { "type": "string", "enum": ["ACTIVE", "REVOKED", "EXPIRED", "ROTATED"] },
+        "createdAt": { "type": "number" },
+        "createdBy": { "type": "string", "maxLength": 300 },
+        "expiresAt": { "type": "number" },
+        "triggerCount": { "type": "number" }
+      },
+      "required": ["tokenId", "label", "decoyType", "tokenHash", "tokenHint", "status", "createdAt", "createdBy", "triggerCount"]
+    },
+    "SecurityConfig": {
+      "title": "SecurityConfig",
+      "description": "Server-only adaptive security configuration (monitor-only default). Zero browser access.",
+      "type": "object",
+      "properties": {
+        "honeytokenDetectionEnabled": { "type": "boolean" },
+        "monitorOnly": { "type": "boolean" },
+        "autoContainmentEnabled": { "type": "boolean" },
+        "eventRetentionDays": { "type": "number" },
+        "updatedAt": { "type": "number" }
+      },
+      "required": ["honeytokenDetectionEnabled", "monitorOnly", "autoContainmentEnabled", "eventRetentionDays", "updatedAt"]
     }
   },
   "firestore": {
@@ -542,6 +599,18 @@
     "/phone_index/{digest}": {
       "schema": { "$ref": "#/entities/PhoneIndex" },
       "description": "Worker-only blind HMAC-SHA256 index for exact mobile lookup and duplicate prevention."
+    },
+    "/security_events/{eventId}": {
+      "schema": { "$ref": "#/entities/SecurityEvent" },
+      "description": "Server-controlled adaptive security events (Global Admin read-only; zero browser writes)."
+    },
+    "/security_honeytokens/{tokenId}": {
+      "schema": { "$ref": "#/entities/SecurityHoneytoken" },
+      "description": "Server-only hashed honeytoken registry (zero browser access)."
+    },
+    "/security_config/{configId}": {
+      "schema": { "$ref": "#/entities/SecurityConfig" },
+      "description": "Server-only adaptive security policy configuration (zero browser access)."
     }
   }
 }

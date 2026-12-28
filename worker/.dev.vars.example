@@ -13,3 +13,10 @@ FIREBASE_PRIVATE_KEY="-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY----
 # Shared secret for GET /api/health/ready (`X-Health-Check-Secret` header)
 WORKER_HEALTH_CHECK_SECRET=
 
+# Adaptive Security Layer configuration (defaults strictly to MONITOR-ONLY)
+HONEYTOKEN_DETECTION_ENABLED=true
+SECURITY_MONITOR_ONLY=true
+SECURITY_AUTO_CONTAINMENT_ENABLED=false
+SECURITY_EVENT_RETENTION_DAYS=90
+# Secret key (>=16 random bytes) for HMAC-SHA256 honeytoken hashing (never commit real values)
+HONEYTOKEN_SECRET=

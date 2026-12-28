@@ -1,9 +1,11 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { motion } from 'motion/react';
 import {
+  AlertTriangle,
   CheckCircle2,
   ClipboardCheck,
   Download,
+  FileEdit,
   Pause,
   Play,
   SkipForward,
@@ -76,6 +78,8 @@ export function QuizMasterDashboard({ onNavigate }: QuizMasterDashboardProps) {
   const [subTab, setSubTab] = useState<QmSubTab>('live');
   const [banner, setBanner] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [reviewSessionId, setReviewSessionId] = useState<string | null>(null);
+  const [joinedQuizId, setJoinedQuizId] = useState<string | null>(null);
+  const [disputeReminderQuizId, setDisputeReminderQuizId] = useState<string | null>(null);
 
   const [cfgTitle, setCfgTitle] = useState('');
   const [cfgInstructions, setCfgInstructions] = useState('');
@@ -319,6 +323,9 @@ export function QuizMasterDashboard({ onNavigate }: QuizMasterDashboardProps) {
       setWorkspace((prev) =>
         prev ? { ...prev, quiz: res.quiz, report: res.report } : prev
       );
+      if (disputeReminderQuizId === workspace.quiz.id) {
+        setDisputeReminderQuizId(null);
+      }
       showFeedback(
         'success',
         `Rank-wise results generated (${res.report.leaderboard.length} ranked) and submitted to Administrator for approval.`
@@ -430,6 +437,26 @@ export function QuizMasterDashboard({ onNavigate }: QuizMasterDashboardProps) {
         </div>
       )}
 
+      {workspace && disputeReminderQuizId === workspace.quiz.id && (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-sm border border-amber-500/45 bg-amber-50 px-4 py-3 text-xs text-amber-900 dark:border-amber-400/40 dark:bg-amber-950/30 dark:text-amber-100"
+        >
+          <span className="inline-flex items-center gap-2 font-medium">
+            <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
+            A question dispute was resolved for this completed quiz. Re-run result generation so
+            the final rankings and Excel export include the adjusted points.
+          </span>
+          <button
+            type="button"
+            onClick={() => setSubTab('control')}
+            className="rounded-sm border border-amber-700/40 bg-white px-3 py-1.5 font-semibold text-amber-900 hover:bg-amber-100 dark:border-amber-400/40 dark:bg-[#172329] dark:text-amber-200"
+          >
+            Open results
+          </button>
+        </div>
+      )}
+
       {assignedQuizzes.length === 0 ? (
         <EmptyState
           title="No examinations assigned to you yet"
@@ -449,7 +476,10 @@ export function QuizMasterDashboard({ onNavigate }: QuizMasterDashboardProps) {
               <select
                 id="qm-quiz-select"
                 value={selectedQuizId ?? ''}
-                onChange={(e) => setSelectedQuizId(e.target.value)}
+                onChange={(e) => {
+                  setSelectedQuizId(e.target.value);
+                  setJoinedQuizId(null);
+                }}
                 className="mt-1 w-full max-w-xl min-h-[42px] rounded-sm border border-[#111B20]/20 dark:border-[#75838A]/35 bg-[#F4F5EF] dark:bg-[#111B20] px-3 text-sm font-semibold text-[#111B20] dark:text-[#E8E8DE] focus:border-[#0F766E] dark:focus:border-[#66D6CB] focus:outline-none"
               >
                 {assignedQuizzes.map((q) => (
@@ -513,18 +543,194 @@ export function QuizMasterDashboard({ onNavigate }: QuizMasterDashboardProps) {
             })}
           </div>
 
-          {subTab === 'live' && workspace && (
-            <LiveControlRoom
-              quizId={workspace.quiz.id}
-              readiness={workspace.readiness}
-              onRefreshParent={async () => {
-                await Promise.all([loadWorkspace(), loadAssignedQuizzes()]);
-              }}
-              onFeedback={showFeedback}
-              onInspectIntegrity={(sessionId) => setReviewSessionId(sessionId)}
-              onViewResults={() => setSubTab('control')}
-            />
-          )}
+          {subTab === 'live' && workspace && (() => {
+            const isQuizCompleted =
+              workspace.quiz.status === 'COMPLETED' || workspace.quiz.status === 'ARCHIVED';
+            const isQuizRunning =
+              workspace.quiz.status === 'LIVE' || workspace.quiz.status === 'PAUSED';
+            const disregardedCount = workspace.questions.filter((q) => q.isDisregarded).length;
+
+            if (isQuizCompleted) {
+              return (
+                <section className="rounded-sm border border-[#111B20]/15 dark:border-[#75838A]/30 bg-white dark:bg-[#172329] p-5 sm:p-8 space-y-5 shadow-sm">
+                  <div className="space-y-2">
+                    <p className="inline-flex items-center gap-1.5 type-eyebrow text-[#0F766E] dark:text-[#66D6CB]">
+                      <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+                      Quiz completed · Host controls removed
+                    </p>
+                    <h2 className="type-section-title text-[#111B20] dark:text-[#E8E8DE]">
+                      {workspace.quiz.title}
+                    </h2>
+                    <p className="type-body type-prose text-[#3E4D54] dark:text-[#A6B1B6]">
+                      Because this quiz has concluded, live host controls (question navigation,
+                      timer controls, and session buttons) have been removed. You can still review
+                      final results, export reports, or resolve a disputed question to adjust
+                      scores before final approval.
+                    </p>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-px rounded-sm border border-[#111B20]/15 dark:border-[#75838A]/30 bg-[#111B20]/12 dark:bg-[#75838A]/25 sm:grid-cols-4 text-xs">
+                    <div className="bg-[#F4F5EF] dark:bg-[#111B20] p-4">
+                      <span className="block text-[11px] font-medium text-[#5A6870] dark:text-[#93A0A6]">
+                        Questions
+                      </span>
+                      <span className="mt-1 block type-stat text-xl text-[#111B20] dark:text-[#E8E8DE]">
+                        {workspace.questions.length}
+                      </span>
+                    </div>
+                    <div className="bg-[#F4F5EF] dark:bg-[#111B20] p-4">
+                      <span className="block text-[11px] font-medium text-[#5A6870] dark:text-[#93A0A6]">
+                        Disregarded
+                      </span>
+                      <span
+                        className={`mt-1 block type-stat text-xl ${
+                          disregardedCount > 0
+                            ? 'text-rose-600 dark:text-rose-400'
+                            : 'text-[#111B20] dark:text-[#E8E8DE]'
+                        }`}
+                      >
+                        {disregardedCount}
+                      </span>
+                    </div>
+                    <div className="bg-[#F4F5EF] dark:bg-[#111B20] p-4">
+                      <span className="block text-[11px] font-medium text-[#5A6870] dark:text-[#93A0A6]">
+                        Registered
+                      </span>
+                      <span className="mt-1 block type-stat text-xl text-[#111B20] dark:text-[#E8E8DE]">
+                        {workspace.registrations.length}
+                      </span>
+                    </div>
+                    <div className="bg-[#F4F5EF] dark:bg-[#111B20] p-4">
+                      <span className="block text-[11px] font-medium text-[#5A6870] dark:text-[#93A0A6]">
+                        Approval status
+                      </span>
+                      <span className="mt-1 block font-mono text-xs font-semibold text-[#0F766E] dark:text-[#66D6CB]">
+                        {workspace.quiz.resultApprovalStatus.replace(/_/g, ' ')}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap gap-3">
+                    <button
+                      type="button"
+                      onClick={() => setSubTab('control')}
+                      className="inline-flex min-h-[44px] items-center gap-2 rounded-sm bg-[#B9D96B] px-5 text-sm font-semibold text-[#111B20] hover:bg-[#66D6CB] transition-colors"
+                    >
+                      <Trophy className="h-4 w-4" aria-hidden="true" />
+                      View Results &amp; Export
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSubTab('questions')}
+                      className="inline-flex min-h-[44px] items-center gap-2 rounded-sm border border-[#111B20]/25 dark:border-[#75838A]/40 bg-white dark:bg-[#111B20] px-5 text-sm font-semibold text-[#111B20] dark:text-[#E8E8DE] hover:border-[#0F766E] dark:hover:border-[#66D6CB] transition-colors"
+                    >
+                      <FileEdit className="h-4 w-4" aria-hidden="true" />
+                      Review / Manage Questions
+                    </button>
+                  </div>
+                </section>
+              );
+            }
+
+            if (joinedQuizId !== workspace.quiz.id) {
+              return (
+                <section className="rounded-sm border border-[#111B20]/15 dark:border-[#75838A]/30 bg-white dark:bg-[#172329] p-5 sm:p-8 space-y-5 shadow-sm">
+                  <div className="space-y-2">
+                    <p className="type-eyebrow text-[#0F766E] dark:text-[#66D6CB]">
+                      {isQuizRunning
+                        ? 'Quiz currently in progress · Host lobby'
+                        : 'Quiz master lobby'}
+                    </p>
+                    <h2 className="type-section-title text-[#111B20] dark:text-[#E8E8DE]">
+                      {workspace.quiz.title}
+                    </h2>
+                    <p className="type-body type-prose text-[#3E4D54] dark:text-[#A6B1B6]">
+                      {isQuizRunning
+                        ? 'Join the live quiz room to access host controls for moving questions, managing the timer, revealing answers, and resolving disputes.'
+                        : 'Join the quiz room to open host controls when you are ready to run it, or go to the MCQ editor to set up your questions first.'}
+                    </p>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-px rounded-sm border border-[#111B20]/15 dark:border-[#75838A]/30 bg-[#111B20]/12 dark:bg-[#75838A]/25 sm:grid-cols-4 text-xs">
+                    <div className="bg-[#F4F5EF] dark:bg-[#111B20] p-4">
+                      <span className="block text-[11px] font-medium text-[#5A6870] dark:text-[#93A0A6]">
+                        Questions
+                      </span>
+                      <span className="mt-1 block type-stat text-xl text-[#111B20] dark:text-[#E8E8DE]">
+                        {workspace.questions.length}
+                      </span>
+                    </div>
+                    <div className="bg-[#F4F5EF] dark:bg-[#111B20] p-4">
+                      <span className="block text-[11px] font-medium text-[#5A6870] dark:text-[#93A0A6]">
+                        Registered
+                      </span>
+                      <span className="mt-1 block type-stat text-xl text-[#111B20] dark:text-[#E8E8DE]">
+                        {workspace.registrations.length}
+                      </span>
+                    </div>
+                    <div className="bg-[#F4F5EF] dark:bg-[#111B20] p-4">
+                      <span className="block text-[11px] font-medium text-[#5A6870] dark:text-[#93A0A6]">
+                        Readiness
+                      </span>
+                      <span
+                        className={`mt-1 block type-stat text-xl ${
+                          workspace.readiness.isLaunchable
+                            ? 'text-[#3F6212] dark:text-[#B9D96B]'
+                            : 'text-amber-700 dark:text-amber-400'
+                        }`}
+                      >
+                        {workspace.readiness.passedMandatory}/{workspace.readiness.totalMandatory}
+                      </span>
+                    </div>
+                    <div className="bg-[#F4F5EF] dark:bg-[#111B20] p-4">
+                      <span className="block text-[11px] font-medium text-[#5A6870] dark:text-[#93A0A6]">
+                        Status
+                      </span>
+                      <span className="mt-1 block font-mono text-xs font-semibold text-[#0F766E] dark:text-[#66D6CB]">
+                        {workspace.quiz.status}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap gap-3">
+                    <button
+                      type="button"
+                      onClick={() => setJoinedQuizId(workspace.quiz.id)}
+                      className="inline-flex min-h-[46px] items-center gap-2 rounded-sm bg-[#B9D96B] px-5 text-sm font-semibold text-[#111B20] hover:bg-[#66D6CB] transition-colors"
+                    >
+                      <Play className="h-4 w-4" aria-hidden="true" />
+                      {isQuizRunning ? 'Join Live Quiz' : 'Join Quiz'}
+                    </button>
+
+                    {!isQuizRunning && (
+                      <button
+                        type="button"
+                        onClick={() => setSubTab('questions')}
+                        className="inline-flex min-h-[46px] items-center gap-2 rounded-sm border border-[#111B20]/25 dark:border-[#75838A]/40 bg-white dark:bg-[#111B20] px-5 text-sm font-semibold text-[#111B20] dark:text-[#E8E8DE] hover:border-[#0F766E] dark:hover:border-[#66D6CB] transition-colors"
+                      >
+                        <FileEdit className="h-4 w-4" aria-hidden="true" />
+                        Set Up Questions
+                      </button>
+                    )}
+                  </div>
+                </section>
+              );
+            }
+
+            return (
+              <LiveControlRoom
+                quizId={workspace.quiz.id}
+                readiness={workspace.readiness}
+                onRefreshParent={async () => {
+                  await Promise.all([loadWorkspace(), loadAssignedQuizzes()]);
+                }}
+                onFeedback={showFeedback}
+                onInspectIntegrity={(sessionId) => setReviewSessionId(sessionId)}
+                onViewResults={() => setSubTab('control')}
+                onLeaveHostRoom={() => setJoinedQuizId(null)}
+              />
+            );
+          })()}
 
           {subTab === 'config' && workspace && (
             <form
@@ -1016,6 +1222,14 @@ export function QuizMasterDashboard({ onNavigate }: QuizMasterDashboardProps) {
                 await Promise.all([loadWorkspace(), loadAssignedQuizzes()]);
               }}
               onFeedback={showFeedback}
+              onDisputeResolved={() => {
+                if (
+                  workspace.quiz.status === 'COMPLETED' ||
+                  workspace.quiz.status === 'ARCHIVED'
+                ) {
+                  setDisputeReminderQuizId(workspace.quiz.id);
+                }
+              }}
             />
           )}
 

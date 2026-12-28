@@ -1039,3 +1039,57 @@ export async function handleAdminReviewIntegritySession(params: {
     reviewNotes,
   };
 }
+
+export async function handleListQuizAppeals(params: {
+  store: FirestoreStore;
+  actor: AuthenticatedActor;
+  url: URL;
+}): Promise<{
+  items: QuizAppealRecord[];
+  nextCursor: string | null;
+  hasMore: boolean;
+}> {
+  const { store, actor, url } = params;
+  const quizId = (url.searchParams.get('quizId') ?? '').trim();
+  const rawLimit = Number(url.searchParams.get('limit') ?? '20');
+  const pageLimit = Number.isFinite(rawLimit) ? Math.max(1, Math.min(100, Math.floor(rawLimit))) : 20;
+  const cursor = (url.searchParams.get('cursor') ?? '').trim() || null;
+
+  if (quizId) {
+    assertValidDocId(quizId, 'Quiz ID');
+    const quiz = await getQuizOrThrow(store, quizId);
+    assertQuizMasterOrAdminAccess(quiz, actor);
+  } else {
+    assertAdminRole(actor);
+  }
+
+  const docs = quizId
+    ? await store.queryCollection<QuizAppealRecord>('quiz_appeals', [
+        { field: 'quizId', op: 'EQUAL', value: quizId },
+      ])
+    : await store.queryCollection<QuizAppealRecord>('quiz_appeals', [], {
+        limit: 200,
+      });
+
+  const sorted = docs
+    .map((d) => d.data)
+    .sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0) || b.id.localeCompare(a.id));
+
+  let startIndex = 0;
+  if (cursor) {
+    const idx = sorted.findIndex((item) => item.id === cursor);
+    if (idx >= 0) {
+      startIndex = idx + 1;
+    }
+  }
+
+  const slice = sorted.slice(startIndex, startIndex + pageLimit);
+  const hasMore = startIndex + pageLimit < sorted.length;
+
+  return {
+    items: slice,
+    nextCursor: hasMore && slice.length > 0 ? slice[slice.length - 1].id : null,
+    hasMore,
+  };
+}
+

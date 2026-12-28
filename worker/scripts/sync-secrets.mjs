@@ -108,6 +108,7 @@ export function resolveWorkerSecretsFromEnv(env = process.env) {
   const optionalSecretKeys = [
     'PHONE_ENCRYPTION_ACTIVE_VERSION',
     'PHONE_LOOKUP_ACTIVE_VERSION',
+    'HONEYTOKEN_SECRET',
   ];
   for (const key of Object.keys(env)) {
     if (
