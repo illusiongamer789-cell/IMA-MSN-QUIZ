@@ -249,7 +249,7 @@ export function ParticipantProfileModal({ open, onClose }: ParticipantProfileMod
               </div>
               {hasExistingMobile && (
                 <p className="mb-1.5 font-mono text-xs text-[#5A6870] dark:text-[#93A0A6]">
-                  Stored (encrypted): {revealedMobile ?? maskedDisplay}
+                  Saved mobile: {revealedMobile ?? maskedDisplay}
                 </p>
               )}
               <input
@@ -260,7 +260,7 @@ export function ParticipantProfileModal({ open, onClose }: ParticipantProfileMod
                 onChange={(e) => setMobileNumber(e.target.value)}
                 placeholder={
                   hasExistingMobile
-                    ? 'Leave blank to keep existing encrypted number'
+                    ? 'Leave blank to keep current number'
                     : '10-digit Mobile Number (e.g. 9876543210)'
                 }
                 className={inputClass}

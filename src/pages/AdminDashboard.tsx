@@ -609,7 +609,7 @@ export function AdminDashboard({ onNavigate }: AdminDashboardProps) {
       setBanner({
         type: 'success',
         text: includeFullMobile
-          ? 'Registrations Excel (.xlsx) exported with full mobile numbers (audit logged).'
+          ? 'Registrations Excel (.xlsx) exported with full mobile numbers.'
           : 'Registrations Excel (.xlsx) exported (mobile numbers masked).',
       });
     } catch (err) {

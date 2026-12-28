@@ -228,7 +228,7 @@ export function LiveQuizRoom({ initialSnapshot, onExitLiveRoom }: LiveQuizRoomPr
               </h1>
               <p className="type-body text-[#3E4D54] dark:text-[#E8E8DE]/80">
                 The Quiz Master has ended <strong className="font-semibold text-[#111B20] dark:text-[#E8E8DE]">{quiz.title}</strong>. All your submitted answers
-                have been securely recorded in Cloud Firestore.
+                have been securely recorded.
               </p>
             </div>
 

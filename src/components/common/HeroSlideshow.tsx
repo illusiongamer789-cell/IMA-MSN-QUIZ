@@ -33,7 +33,7 @@ const HERO_SLIDES: SlideItem[] = [
     kicker: 'High-Speed Clinical Buzzer',
     title: 'Precision Meets Split-Second Recall',
     caption:
-      'Server-verified response timers capture accuracy and reaction speed down to the millisecond.',
+      'Precision response timers capture accuracy and reaction speed down to the millisecond.',
   },
   {
     id: 'diagnostics',

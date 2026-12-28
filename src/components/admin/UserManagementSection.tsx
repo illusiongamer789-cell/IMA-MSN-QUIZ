@@ -298,13 +298,13 @@ export function UserManagementSection({
       const res = await banOrUnbanAdminUser(target.id, shouldBan, reason, currentUser);
       const authNote =
         res.authSyncStatus === 'preserved_disabled'
-          ? ' Firebase Auth remained disabled because it was disabled independently.'
+          ? ' Sign-in remained disabled because it was disabled independently.'
           : res.authSyncStatus === 'not_found'
-            ? ' No linked Firebase Auth record was found.'
+            ? ' No linked login record was found.'
             : res.authSyncStatus === 'disabled'
-              ? ' Firebase Auth sign-in disabled.'
+              ? ' Sign-in disabled.'
               : res.authSyncStatus === 'enabled'
-                ? ' Firebase Auth sign-in re-enabled.'
+                ? ' Sign-in re-enabled.'
                 : '';
       onFeedback(
         'success',
@@ -331,8 +331,8 @@ export function UserManagementSection({
     try {
       const res = await deleteAdminUser(deleteTarget.id, currentUser);
       const authNote = res.authAlreadyMissing
-        ? ' (Auth credentials were already absent).'
-        : ' and removed Firebase Auth credentials.';
+        ? ' (login credentials were already absent).'
+        : ' and removed login credentials.';
       onFeedback(
         'success',
         `Permanently deleted account ${deleteTarget.fullName} (${deleteTarget.email})${authNote}`
@@ -439,7 +439,7 @@ export function UserManagementSection({
       >
         <div className="flex-1">
           <label htmlFor="exact-mobile-lookup" className="block text-xs font-semibold text-[#0F766E] dark:text-[#66D6CB]">
-            Exact Mobile Number Lookup (encrypted HMAC index — audit logged)
+            Exact Mobile Number Lookup
           </label>
           <input
             id="exact-mobile-lookup"
@@ -1012,7 +1012,7 @@ export function UserManagementSection({
                           onChange={(e) => setForm({ ...form, mobileNumber: e.target.value })}
                           placeholder={
                             modalMode === 'edit'
-                              ? 'Leave blank to keep existing encrypted number'
+                              ? 'Leave blank to keep current number'
                               : '10-digit or E.164 mobile number'
                           }
                           className="mt-1 w-full min-h-[38px] rounded-sm border border-[#111B20]/20 bg-white px-3 text-sm text-[#111B20] focus:border-[#0F766E] focus:outline-none dark:border-[#75838A]/35 dark:bg-[#172329] dark:text-[#E8E8DE] dark:focus:border-[#66D6CB]"
@@ -1109,8 +1109,8 @@ export function UserManagementSection({
             </h2>
             <p className="text-sm leading-relaxed text-[#3E4D54] dark:text-[#A6B1B6]">
               Banning <strong className="text-[#111B20] dark:text-[#E8E8DE]">{banTarget.fullName}</strong> (
-              {banTarget.email}) immediately blocks login access and terminates any active API or
-              live quiz session.
+              {banTarget.email}) immediately blocks login access and terminates any active quiz
+              session.
             </p>
             <div>
               <label htmlFor="ban-reason-input" className={labelClass}>

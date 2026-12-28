@@ -946,9 +946,9 @@ export function ParticipantPortal({ onExamActiveChange, onNavigate }: Participan
                     Examination integrity &amp; fair-play rules
                   </h2>
                   <p className="type-secondary type-prose text-[#3E4D54] dark:text-[#E8E8DE]/80">
-                    All live rounds use server-synchronized timers, single-session protection,
-                    and transparent integrity signals. Single accidental interruptions never
-                    auto-disqualify you — flagged sessions receive fair human review.
+                    All live rounds use synchronized timers and single-session protection.
+                    Single accidental interruptions never auto-disqualify you — flagged sessions
+                    receive fair human review.
                   </p>
                 </div>
               </div>
@@ -1447,12 +1447,12 @@ export function ParticipantPortal({ onExamActiveChange, onNavigate }: Participan
               </div>
               <div className="flex items-center gap-2">
                 <Users className="h-4 w-4 text-[#0F766E] dark:text-[#66D6CB] shrink-0" aria-hidden="true" />
-                <span>Page Visibility API active</span>
+                <span>Tab switching detection active</span>
               </div>
               <div className="flex items-center gap-2">
                 <Maximize2 className="h-4 w-4 text-[#0F766E] dark:text-[#66D6CB] shrink-0" aria-hidden="true" />
                 <span>
-                  Fullscreen API:{' '}
+                  Fullscreen mode:{' '}
                   {typeof document !== 'undefined' &&
                   Boolean(document.fullscreenEnabled || document.documentElement?.requestFullscreen)
                     ? 'Supported'

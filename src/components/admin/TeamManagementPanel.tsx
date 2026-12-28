@@ -261,10 +261,8 @@ export function TeamManagementPanel({ actor, onFeedback }: TeamManagementPanelPr
             IMA &amp; IMA MSN Team Directory
           </h2>
           <p className="text-xs text-[#5A6870] dark:text-[#93A0A6]">
-            Stored securely via the server-side directory so anyone can view the Team page without
-            logging in. Displayed in decreasing order: Developer → IMA HQs → IMA MSN Standing
-            Committee → IMA MSN National Council, with office bearers auto-ordered by official
-            hierarchy inside each level.
+            Displayed in order: Developer → IMA HQs → IMA MSN Standing Committee → IMA MSN
+            National Council.
           </p>
         </div>
 

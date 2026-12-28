@@ -76,7 +76,7 @@ export const DASHBOARD_TOUR_STEPS: DashboardTourStep[] = [
     title: 'Examination Instructions & Fair-Play Rules',
     sectionLabel: '07 / Integrity & Rules',
     description:
-      'Review how server-authoritative timers, single-session protection, fullscreen guidelines, and fair human review work before entering an exam.',
+      'Review how automatic timers, single-session protection, fullscreen guidelines, and fair human review work before entering an exam.',
     selector: '[data-tour="exam-instructions"]',
   },
   {

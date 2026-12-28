@@ -351,8 +351,8 @@ export function ExamRoom({ initialData, onExitExam }: ExamRoomProps) {
             </h1>
             <p className="type-body text-[#3E4D54] dark:text-[#E8E8DE]/80">
               {submittedSummary.autoSubmitted
-                ? 'Time reached zero and your examination responses were automatically submitted and locked on the server.'
-                : 'Your responses have been securely recorded and locked on the server.'}
+                ? 'Time reached zero and your examination responses were automatically submitted and locked.'
+                : 'Your responses have been securely recorded and locked.'}
             </p>
           </div>
 
@@ -370,7 +370,7 @@ export function ExamRoom({ initialData, onExitExam }: ExamRoomProps) {
               </span>
             </div>
             <div className="col-span-2">
-              <span className="type-meta text-[#5A6870] dark:text-[#93A0A6] block">Server submission timestamp</span>
+              <span className="type-meta text-[#5A6870] dark:text-[#93A0A6] block">Submission time</span>
               <span className="font-mono text-xs text-[#111B20] dark:text-[#E8E8DE] tabular-nums">
                 {new Date(submittedSummary.submittedAt).toLocaleString()}
               </span>
@@ -708,7 +708,7 @@ export function ExamRoom({ initialData, onExitExam }: ExamRoomProps) {
         <div className="mx-auto flex max-w-3xl items-center justify-between gap-3">
           {quiz.config.mode === 'SYNCHRONIZED' ? (
             <p className="type-secondary text-[#5A6870] dark:text-[#93A0A6]">
-              Synchronized live mode — question progression is controlled by the Quiz Master.
+              Live mode — question progression is controlled by the Quiz Master.
             </p>
           ) : (
             <>

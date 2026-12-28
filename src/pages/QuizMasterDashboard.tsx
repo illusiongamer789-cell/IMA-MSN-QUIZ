@@ -864,7 +864,7 @@ export function QuizMasterDashboard({ onNavigate }: QuizMasterDashboardProps) {
                         onChange={(e) => setCfgLiveLeaderboard(e.target.checked)}
                         className="accent-[#0F766E] dark:accent-[#66D6CB]"
                       />
-                      Enable live leaderboard updates (optional — disabled by default to save reads)
+                      Enable live leaderboard updates
                     </label>
                   </div>
                 </div>
@@ -877,8 +877,7 @@ export function QuizMasterDashboard({ onNavigate }: QuizMasterDashboardProps) {
                     Security mode &amp; monitoring policy
                   </h3>
                   <p className="text-xs leading-relaxed text-[#3E4D54] dark:text-[#A6B1B6]">
-                    Select a preset security tier or fine-tune suspicious-activity thresholds and
-                    telemetry rate limits.
+                    Select a preset security tier or fine-tune suspicious-activity thresholds.
                   </p>
                 </div>
 
@@ -972,7 +971,7 @@ export function QuizMasterDashboard({ onNavigate }: QuizMasterDashboardProps) {
                       htmlFor="cfg-max-epm"
                       className="block text-xs font-semibold text-[#5A6870] dark:text-[#A6B1B6]"
                     >
-                      Telemetry Limit / Min
+                      Event Limit / Min
                     </label>
                     <input
                       id="cfg-max-epm"

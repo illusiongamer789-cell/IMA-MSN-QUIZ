@@ -62,9 +62,9 @@ export const INTEGRITY_DISCLOSURE_BULLETS: IntegrityNoticeBullet[] = [
   },
   {
     id: 'timer-enforcement',
-    heading: 'Server-controlled timers and automatic deadline submission',
+    heading: 'Automatic timers and deadline submission',
     detail:
-      'Question timers and examination deadlines are enforced strictly by the backend server. Refreshing the browser does not reset your examination timer; answers saved before expiration are preserved and auto-submitted when time ends.',
+      'Question timers and examination deadlines are enforced automatically. Refreshing the browser does not reset your examination timer; answers saved before expiration are preserved and auto-submitted when time ends.',
   },
   {
     id: 'no-unauthorized-assistance',
@@ -88,7 +88,7 @@ export const INTEGRITY_DISCLOSURE_BULLETS: IntegrityNoticeBullet[] = [
     id: 'privacy-retention',
     heading: 'Privacy and Data Retention Policy',
     detail:
-      'Enrollment consent records, session metadata, and integrity audit logs are stored securely in Cloud Firestore for examination governance and dispute resolution. Specific log retention duration is configurable and must be finalized by National Council Administrators prior to public rollout.',
+      'Enrollment consent records, session metadata, and integrity audit logs are stored securely for examination governance and dispute resolution. Specific log retention duration is configurable and must be finalized by National Council Administrators prior to public rollout.',
   },
   {
     id: 'voluntary-consent',
@@ -101,7 +101,7 @@ export const INTEGRITY_DISCLOSURE_BULLETS: IntegrityNoticeBullet[] = [
 export const PRIVACY_AND_RETENTION_POLICY_SECTIONS: Array<{ title: string; body: string }> = [
   {
     title: 'Scope of Data Collected',
-    body: 'When you enroll and participate, the portal records your verified participant identity, immutable timestamped enrollment consent, server-tracked attempt start and submission times, question responses, and active-session browser integrity signals (tab visibility, focus, fullscreen state, clipboard restrictions, network transitions, page reloads, and session conflicts).',
+    body: 'When you enroll and participate, the portal records your verified participant identity, timestamped enrollment consent, attempt start and submission times, question responses, and active-session integrity signals (tab visibility, focus, fullscreen state, clipboard restrictions, network transitions, page reloads, and session conflicts).',
   },
   {
     title: 'Hardware & Privacy Boundaries',

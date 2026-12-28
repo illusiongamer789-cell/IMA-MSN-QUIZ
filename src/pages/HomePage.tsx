@@ -172,7 +172,7 @@ export function HomePage({ onNavigate }: HomePageProps) {
 
               <p className="type-body type-prose text-[#F4F5EF]/92 drop-shadow-[0_2px_10px_rgba(0,0,0,0.75)]">
                 The official IMA MSN National Council 2026 digital quiz arena. Engineered for
-                host-controlled buzzer rounds, millisecond server clocks, clinical diagnostics,
+                host-controlled buzzer rounds, precision live clocks, clinical diagnostics,
                 and verified intercollege merit.
               </p>
 

@@ -217,7 +217,7 @@ export function LoginPage({ onNavigate }: LoginPageProps) {
     try {
       await sendFirebasePasswordReset(trimmed);
       setNotice(
-        `If an account exists for ${trimmed}, a Firebase password reset link has been sent to your inbox.`
+        `If an account exists for ${trimmed}, a password reset link has been sent to your inbox.`
       );
     } catch (err) {
       const mapped = mapFirebaseAuthError(err);
@@ -263,7 +263,7 @@ export function LoginPage({ onNavigate }: LoginPageProps) {
               </div>
 
               <div className="space-y-2 border-t border-[#75838A]/30 pt-4 text-xs font-medium text-[#66D6CB]">
-                <p>01 · Live host-synchronized rounds</p>
+                <p>01 · Live host-led rounds</p>
                 <p>02 · Official IMA MSN Participant ID</p>
                 <p>03 · Instant verified scorecards &amp; rankings</p>
               </div>

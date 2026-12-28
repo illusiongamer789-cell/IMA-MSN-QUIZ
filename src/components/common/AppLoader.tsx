@@ -53,9 +53,6 @@ export function AppBootSplash({ visible }: AppBootSplashProps) {
         <h2 className="mt-2 type-section-title text-[#111B20] dark:text-[#E8E8DE]">
           {BRANDING_CONFIG.eventTitle}
         </h2>
-        <p className="mt-2 text-sm text-[#5A6870] dark:text-[#93A0A6]">
-          Synchronizing live arena and cloud services
-        </p>
 
         <div className="mt-5 h-[2px] w-48 overflow-hidden bg-[#111B20]/15 dark:bg-[#75838A]/20" aria-hidden="true">
           <motion.div

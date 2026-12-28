@@ -90,10 +90,10 @@ export function QuestionEditorSection({
       };
       if (editingId) {
         await updateQuestion(quiz, editingId, payload, user);
-        onFeedback('success', 'Question and separated answer key updated.');
+        onFeedback('success', 'Question updated.');
       } else {
         await createQuestion(quiz, payload, user);
-        onFeedback('success', 'Question added (answer key stored securely in answer_keys).');
+        onFeedback('success', 'Question added.');
       }
       resetForm();
       await onRefresh();
@@ -322,7 +322,7 @@ export function QuestionEditorSection({
 
         <div>
           <label htmlFor="q-expl" className="block font-sans text-xs font-semibold text-[#3E4D54] dark:text-[#C5CFD4]">
-            Answer explanation (isolated answer_keys)
+            Answer explanation
           </label>
           <textarea
             id="q-expl"

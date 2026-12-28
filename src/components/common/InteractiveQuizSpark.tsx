@@ -271,7 +271,7 @@ export function InteractiveQuizSpark({ onEnterArena, actionLabel }: InteractiveQ
                 <p className="mx-auto max-w-lg type-body text-[#3E4D54] dark:text-[#E8E8DE]/80">
                   {score === WARMUP_QUESTIONS.length
                     ? 'Clean sweep. Enter the official IMA MSN National Council 2026 arena to register for live rounds.'
-                    : 'Official championship rounds pair server-synced clocks with clinical vignettes and college-wide rankings.'}
+                    : 'Official championship rounds feature timed clinical vignettes and college-wide rankings.'}
                 </p>
               </div>
 
