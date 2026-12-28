@@ -445,3 +445,40 @@ test('buildQuizResultsWorkbook creates EXACTLY 2 sheets with genuine merged head
   assert.equal(matrix.views[0]?.ySplit, 2);
   assert.ok(matrix.autoFilter);
 });
+
+test('ExcelJS overridden unzipper@0.12.5 and uuid@11.1.1 execute cleanly at runtime', async () => {
+  const { Readable } = await import('node:stream');
+  const wb = new ExcelJS.Workbook();
+  const ws = wb.addWorksheet('Compat Check');
+  ws.addRow(['Participant', 'Score']);
+  ws.addRow(['Alice', 42]);
+  ws.addRow(['Bob', 18]);
+
+  // Exercises exceljs cf-rule-ext-xform.js -> require('uuid').v4() (x14 dataBar rule)
+  ws.addConditionalFormatting({
+    ref: 'B2:B3',
+    rules: [
+      {
+        type: 'dataBar',
+        priority: 1,
+        cfvo: [{ type: 'min' }, { type: 'max' }],
+      },
+    ],
+  });
+
+  const bytes = await workbookToBytes(wb);
+  assert.ok(bytes.byteLength > 0);
+
+  // Exercises exceljs workbook-reader.js -> require('unzipper').Parse({ forceStream: true })
+  const reader = new ExcelJS.stream.xlsx.WorkbookReader(Readable.from([Buffer.from(bytes)]), {
+    worksheets: 'emit',
+  });
+  const rows: unknown[] = [];
+  for await (const worksheetReader of reader) {
+    for await (const row of worksheetReader) {
+      rows.push(row.values);
+    }
+  }
+  assert.equal(rows.length, 3);
+});
+
