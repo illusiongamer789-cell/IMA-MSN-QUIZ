@@ -17,6 +17,12 @@ import {
   getIntegrityPolicyForSecurityMode,
   SECURITY_MODE_PRESETS,
 } from '../../shared/integrity';
+import {
+  formatEnumLabel,
+  formatIntegrityReviewStatus,
+  formatResultApprovalStatus,
+  resolveIntegrityReviewStatus,
+} from '../../shared/statusFormat';
 import type {
   ExaminationSecurityMode,
   IntegritySummary,
@@ -211,7 +217,7 @@ export function QuizMasterDashboard({ onNavigate }: QuizMasterDashboardProps) {
           <p className="text-sm leading-relaxed text-[#3E4D54] dark:text-[#A6B1B6]">
             You are signed in as{' '}
             <strong className="text-[#111B20] dark:text-[#E8E8DE]">{user.fullName}</strong> (
-            {user.role.replace('_', ' ')}). Continue to your assigned workspace or sign out to switch
+            {formatEnumLabel(user.role, 'USER')}). Continue to your assigned workspace or sign out to switch
             accounts.
           </p>
           <div className="flex flex-wrap gap-3">
@@ -305,7 +311,7 @@ export function QuizMasterDashboard({ onNavigate }: QuizMasterDashboardProps) {
     if (!workspace) return;
     try {
       await controlQuiz(workspace.quiz.id, action, user);
-      showFeedback('success', `Examination action "${action.replace(/_/g, ' ')}" completed.`);
+      showFeedback('success', `Examination action "${formatEnumLabel(action, 'ACTION')}" completed.`);
       await Promise.all([loadWorkspace(), loadAssignedQuizzes()]);
     } catch (err) {
       showFeedback(
@@ -605,7 +611,7 @@ export function QuizMasterDashboard({ onNavigate }: QuizMasterDashboardProps) {
                         Approval status
                       </span>
                       <span className="mt-1 block font-mono text-xs font-semibold text-[#0F766E] dark:text-[#66D6CB]">
-                        {workspace.quiz.resultApprovalStatus.replace(/_/g, ' ')}
+                        {formatResultApprovalStatus(workspace.quiz.resultApprovalStatus)}
                       </span>
                     </div>
                   </div>
@@ -1420,7 +1426,7 @@ export function QuizMasterDashboard({ onNavigate }: QuizMasterDashboardProps) {
                       <span className="font-mono text-xs text-[#3E4D54] dark:text-[#A6B1B6]">
                         Approval:{' '}
                         <strong className="text-[#111B20] dark:text-[#E8E8DE]">
-                          {workspace.quiz.resultApprovalStatus.replace(/_/g, ' ')}
+                          {formatResultApprovalStatus(workspace.quiz.resultApprovalStatus)}
                         </strong>
                       </span>
                       <div className="flex flex-wrap items-center gap-2">
@@ -1762,7 +1768,19 @@ export function QuizMasterDashboard({ onNavigate }: QuizMasterDashboardProps) {
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-[#111B20]/10 dark:divide-[#75838A]/20">
-                        {workspace.integritySummaries.map((s) => (
+                        {workspace.integritySummaries.map((s) => {
+                          const resolvedReviewStatus = resolveIntegrityReviewStatus(s);
+                          const reviewColor =
+                            resolvedReviewStatus === 'ESCALATED'
+                              ? 'text-rose-700 dark:text-rose-300'
+                              : resolvedReviewStatus === 'CLEARED'
+                                ? 'text-[#3F6212] dark:text-[#B9D96B]'
+                                : resolvedReviewStatus === 'REVIEWED'
+                                  ? 'text-[#0F766E] dark:text-[#66D6CB]'
+                                  : resolvedReviewStatus === 'PENDING_REVIEW'
+                                    ? 'text-amber-700 dark:text-amber-300'
+                                    : 'text-[#5A6870] dark:text-[#93A0A6]';
+                          return (
                           <tr key={s.sessionId} className="hover:bg-[#F4F5EF] dark:hover:bg-[#111B20]/60">
                             <td className="px-4 py-3">
                               <span className="font-semibold text-[#111B20] dark:text-[#E8E8DE]">
@@ -1775,10 +1793,10 @@ export function QuizMasterDashboard({ onNavigate }: QuizMasterDashboardProps) {
                             <td className="px-4 py-3 text-[#3E4D54] dark:text-[#A6B1B6]">{s.college}</td>
                             <td className="px-4 py-3 text-right font-mono tabular-nums text-[#111B20] dark:text-[#E8E8DE]">
                               {s.totalEvents}
-                              {s.conflictCount > 0 ? ` · ${s.conflictCount}C` : ''}
+                              {(s.conflictCount ?? 0) > 0 ? ` · ${s.conflictCount}C` : ''}
                             </td>
                             <td className="px-4 py-3 text-right font-mono tabular-nums text-[#3E4D54] dark:text-[#A6B1B6]">
-                              {(s.totalInterruptionDurationMs / 1000).toFixed(1)}s
+                              {((s.totalInterruptionDurationMs ?? 0) / 1000).toFixed(1)}s
                             </td>
                             <td
                               className={`px-4 py-3 font-mono font-semibold ${
@@ -1791,8 +1809,8 @@ export function QuizMasterDashboard({ onNavigate }: QuizMasterDashboardProps) {
                             >
                               {s.riskCategory} ({s.riskScore})
                             </td>
-                            <td className="px-4 py-3 font-mono text-[11px] text-[#0F766E] dark:text-[#66D6CB]">
-                              {s.reviewStatus.replace(/_/g, ' ')}
+                            <td className={`px-4 py-3 font-mono text-[11px] font-semibold ${reviewColor}`}>
+                              {formatIntegrityReviewStatus(s)}
                             </td>
                             <td className="px-4 py-3 text-right">
                               <button
@@ -1804,7 +1822,8 @@ export function QuizMasterDashboard({ onNavigate }: QuizMasterDashboardProps) {
                               </button>
                             </td>
                           </tr>
-                        ))}
+                          );
+                        })}
                       </tbody>
                     </table>
                   </div>

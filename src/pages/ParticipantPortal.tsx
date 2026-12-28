@@ -26,6 +26,7 @@ import type {
   ParticipantQuizFeedResponse,
   ParticipantQuizSummary,
 } from '../../shared/quizFeeds';
+import { formatEnumLabel } from '../../shared/statusFormat';
 import { CURRENT_DASHBOARD_TOUR_VERSION } from '../../shared/tour';
 import type { LiveParticipantSnapshot } from '../../shared/types';
 import { useAuth } from '../context/AuthContext';
@@ -413,7 +414,7 @@ export function ParticipantPortal({ onExamActiveChange, onNavigate }: Participan
       {isWrongRole ? (
         <div className="rounded-sm border border-[#111B20]/20 bg-white p-6 sm:p-8 space-y-4 dark:border-[#75838A]/40 dark:bg-[#172329]">
           <h1 className="type-card-title uppercase text-[#111B20] dark:text-[#E8E8DE]">
-            Signed in as {user.role.replace('_', ' ')}
+            Signed in as {formatEnumLabel(user.role, 'USER')}
           </h1>
           <p className="type-body text-[#3E4D54] dark:text-[#E8E8DE]/80">
             To register for quizzes and enter examinations as a student participant, sign out and

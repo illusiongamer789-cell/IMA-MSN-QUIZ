@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { MessageSquare, Save, Trash2, X } from 'lucide-react';
 import { CONTACT_ISSUE_CATEGORIES, getContactCategoryLabel } from '../../../shared/contact';
+import { formatEnumLabel } from '../../../shared/statusFormat';
 import type {
   ContactIssueCategory,
   ContactMessageRecord,
@@ -193,7 +194,7 @@ export function ContactInquiriesPanel({ onFeedback }: ContactInquiriesPanelProps
                         <span
                           className={`rounded-sm border px-2 py-0.5 text-[11px] font-semibold ${STATUS_BADGE_MAP[item.status]}`}
                         >
-                          {item.status.replace('_', ' ')}
+                          {formatEnumLabel(item.status, 'UNKNOWN')}
                         </span>
                       </div>
 

@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { motion } from 'motion/react';
 import { ArrowLeft, Award, Search, X } from 'lucide-react';
+import { formatCompetitionScope } from '../../shared/statusFormat';
 import type { ParticipantQuizSummary } from '../../shared/quizFeeds';
 import { useAuth } from '../context/AuthContext';
 import type { AppRoute } from '../hooks/useRouter';
@@ -371,7 +372,7 @@ export function PreviousQuizzesPage({ onNavigate }: PreviousQuizzesPageProps) {
                 </p>
                 <p>
                   <strong className="font-semibold text-[#5A6870] dark:text-[#93A0A6]">Scope:</strong>{' '}
-                  {selectedDetail.competitionScope.replace('_', ' ')}
+                  {formatCompetitionScope(selectedDetail.competitionScope)}
                 </p>
               </div>
               <div className="flex flex-wrap justify-end gap-3 border-t border-[#111B20]/12 pt-4 dark:border-[#75838A]/25">

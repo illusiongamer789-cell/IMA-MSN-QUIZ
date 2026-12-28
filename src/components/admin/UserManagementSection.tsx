@@ -12,6 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import { formatMaskedMobile } from '../../../shared/mobilePii';
+import { formatEnumLabel } from '../../../shared/statusFormat';
 import type {
   AdminUserDirectoryEntry,
   UserDirectoryCounts,
@@ -241,7 +242,7 @@ export function UserManagementSection({
           },
           currentUser
         );
-        onFeedback('success', `Created ${form.role.replace('_', ' ')} account for ${form.fullName}.`);
+        onFeedback('success', `Created ${formatEnumLabel(form.role, 'USER')} account for ${form.fullName}.`);
       } else if (modalMode === 'edit' && selectedUser) {
         await updateAdminUser(
           selectedUser.id,
@@ -556,7 +557,7 @@ export function UserManagementSection({
                               : 'border-[#111B20]/20 bg-[#F4F5EF] text-[#111B20] dark:border-[#75838A]/35 dark:bg-[#111B20] dark:text-[#E8E8DE]'
                         }`}
                       >
-                        {entry.role.replace('_', ' ')}
+                        {formatEnumLabel(entry.role, 'USER')}
                       </span>
                     </td>
 
@@ -761,7 +762,7 @@ export function UserManagementSection({
                   <div className="rounded-sm border border-[#111B20]/12 bg-[#F4F5EF] p-3 dark:border-[#75838A]/25 dark:bg-[#111B20]">
                     <p className="text-[11px] font-semibold text-[#5A6870] dark:text-[#93A0A6]">Role</p>
                     <p className="mt-0.5 font-semibold text-[#0F766E] dark:text-[#66D6CB]">
-                      {selectedUser.role.replace('_', ' ')}
+                      {formatEnumLabel(selectedUser.role, 'USER')}
                       {selectedUser.isSuperAdmin ? ' (Super Admin)' : ''}
                     </p>
                   </div>

@@ -60,9 +60,10 @@ export function PublishedResultsModal({ result, onClose }: PublishedResultsModal
 
   if (!result) return null;
 
+  const leaderboard = Array.isArray(result.leaderboard) ? result.leaderboard : [];
   const totalParticipants = Math.max(
     result.totalParticipants ?? 0,
-    result.leaderboard.length,
+    leaderboard.length,
     result.myResult ? result.myResult.rank : 0
   );
 
@@ -75,7 +76,7 @@ export function PublishedResultsModal({ result, onClose }: PublishedResultsModal
           : 0
       : null;
 
-  const topThree = result.leaderboard.slice(0, 3);
+  const topThree = leaderboard.slice(0, 3);
 
   return (
     <div

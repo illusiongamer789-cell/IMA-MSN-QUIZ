@@ -6,6 +6,7 @@ import {
   Clock,
   Zap,
 } from 'lucide-react';
+import { formatCompetitionScope } from '../../shared/statusFormat';
 import type { ParticipantQuizFeedResponse, ParticipantQuizSummary } from '../../shared/quizFeeds';
 import { useAuth } from '../context/AuthContext';
 import { getRouteForRole, type AppRoute } from '../hooks/useRouter';
@@ -310,7 +311,7 @@ export function HomePage({ onNavigate }: HomePageProps) {
                           <span aria-hidden="true"> · </span>
                           <span>{quiz.category}</span>
                           <span aria-hidden="true"> · </span>
-                          <span>{quiz.competitionScope.replace('_', ' ')}</span>
+                          <span>{formatCompetitionScope(quiz.competitionScope)}</span>
                         </div>
 
                         <h3 className="type-card-title text-[#111B20]">

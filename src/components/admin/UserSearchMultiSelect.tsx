@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, RefreshCw, Search, UserPlus, X } from 'lucide-react';
+import { formatEnumLabel } from '../../../shared/statusFormat';
 import type { PublicUser, UserRole } from '../../../shared/types';
 import { createAdminUser } from '../../services/adminService';
 import { isSuperAdminEmail } from '../../services/firestoreCore';
@@ -528,7 +529,7 @@ export function UserSearchMultiSelect({
                 filtered.map((user, idx) => {
                   const isSelected = selectedIds.includes(user.id);
                   const isHighlighted = idx === highlightedIndex;
-                  const meta = [user.state, user.college].filter(Boolean).join(' · ') || user.role.replace('_', ' ');
+                  const meta = [user.state, user.college].filter(Boolean).join(' · ') || formatEnumLabel(user.role, 'USER');
                   return (
                     <li
                       key={user.id}

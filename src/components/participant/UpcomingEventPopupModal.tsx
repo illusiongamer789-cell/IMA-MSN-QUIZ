@@ -9,6 +9,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { formatCompetitionScope } from '../../../shared/statusFormat';
 import type { ParticipantQuizSummary } from '../../../shared/quizFeeds';
 import { FlyerImage } from '../common/FlyerImage';
 
@@ -410,7 +411,7 @@ export function UpcomingEventPopupModal({
                   </div>
                 ) : (
                   <span className="text-xs text-[#5A6870] dark:text-[#93A0A6]">
-                    {activeEvent.competitionScope.replace('_', ' ')}
+                    {formatCompetitionScope(activeEvent.competitionScope)}
                   </span>
                 )}
 

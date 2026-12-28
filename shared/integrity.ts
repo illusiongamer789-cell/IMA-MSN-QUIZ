@@ -7,6 +7,7 @@
 // ============================================================================
 
 import { generateCsv } from './csv';
+import { resolveIntegrityReviewStatus } from './statusFormat';
 import type {
   ExaminationSecurityMode,
   IntegrityEventRecord,
@@ -408,6 +409,11 @@ export function evaluateIntegritySummary(params: {
     0
   );
   const conflictCount = session?.conflictCount ?? violationCounts.CONFLICTING_SESSION ?? 0;
+  const flaggedForHumanReview =
+    riskLevel === 'SUSPICIOUS' ||
+    riskLevel === 'CRITICAL' ||
+    riskCategory === 'HIGH' ||
+    conflictCount > 0;
 
   return {
     sessionId,
@@ -424,16 +430,10 @@ export function evaluateIntegritySummary(params: {
     riskScore,
     riskLevel,
     riskCategory,
-    flaggedForHumanReview:
-      riskLevel === 'SUSPICIOUS' ||
-      riskLevel === 'CRITICAL' ||
-      riskCategory === 'HIGH' ||
-      conflictCount > 0,
+    flaggedForHumanReview,
     reviewStatus:
       session?.integrityReviewStatus ??
-      (riskCategory === 'HIGH' || riskLevel === 'SUSPICIOUS' || riskLevel === 'CRITICAL'
-        ? 'PENDING_REVIEW'
-        : undefined),
+      (flaggedForHumanReview ? 'PENDING_REVIEW' : undefined),
     reviewedByName: session?.reviewedByName,
     reviewedAt: session?.reviewedAt,
     reviewNotes: session?.reviewNotes,
@@ -484,7 +484,7 @@ export function formatIntegrityReportCsv(summaries: IntegritySummary[]): string 
       Math.round((s.totalInterruptionDurationMs / 1000) * 10) / 10,
       s.riskCategory,
       s.riskScore,
-      s.reviewStatus ?? (s.flaggedForHumanReview ? 'PENDING_REVIEW' : 'NOT_FLAGGED'),
+      resolveIntegrityReviewStatus(s),
       s.reviewedByName ?? '',
       s.reviewNotes ?? '',
       breakdown,

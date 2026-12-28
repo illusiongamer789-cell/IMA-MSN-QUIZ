@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { ShieldAlert, ShieldCheck, X } from 'lucide-react';
+import { formatIntegrityReviewStatus } from '../../../shared/statusFormat';
 import type {
   IntegrityEventRecord,
   IntegrityReviewStatus,
@@ -177,10 +178,7 @@ export function IntegritySessionDrawer({
                     Review status
                   </p>
                   <p className="mt-1 font-mono text-[11px] font-semibold text-[#0F766E] dark:text-[#66D6CB]">
-                    {(
-                      data.summary.reviewStatus ??
-                      (data.summary.flaggedForHumanReview ? 'PENDING_REVIEW' : 'NOT_FLAGGED')
-                    ).replace(/_/g, ' ')}
+                    {formatIntegrityReviewStatus(data.summary)}
                   </p>
                   <p className="text-[11px] text-[#5A6870] dark:text-[#93A0A6] tabular-nums">
                     Interruption: {(data.summary.totalInterruptionDurationMs / 1000).toFixed(1)}s
@@ -298,7 +296,7 @@ export function IntegritySessionDrawer({
                 data.summary.reviewedByName && (
                   <div className="rounded-sm border border-[#111B20]/15 dark:border-[#75838A]/30 bg-[#F4F5EF] dark:bg-[#111B20] p-3 text-xs text-[#3E4D54] dark:text-[#A6B1B6]">
                     <span className="font-mono text-[11px] font-semibold text-[#0F766E] dark:text-[#66D6CB]">
-                      Admin review: {data.summary.reviewStatus}
+                      Admin review: {formatIntegrityReviewStatus(data.summary)}
                     </span>{' '}
                     by {data.summary.reviewedByName}
                     {data.summary.reviewNotes ? ` — ${data.summary.reviewNotes}` : ''}

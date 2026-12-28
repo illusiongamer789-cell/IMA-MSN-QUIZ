@@ -23,6 +23,7 @@ import {
   Users,
   XCircle,
 } from 'lucide-react';
+import { formatResultApprovalStatus } from '../../../shared/statusFormat';
 import type { LiveHostSnapshot, QuestionWithKey, ReadinessResult } from '../../../shared/types';
 import { useAuth } from '../../context/AuthContext';
 import { ApiError } from '../../lib/api';
@@ -430,7 +431,7 @@ export function LiveControlRoom({
                 All responses are locked and final scores have been computed with deterministic
                 tie-breakers. Approval status:{' '}
                 <strong className="font-mono text-sm text-[#111B20] dark:text-[#E8E8DE]">
-                  {snapshot.quiz.resultApprovalStatus.replace(/_/g, ' ')}
+                  {formatResultApprovalStatus(snapshot.quiz.resultApprovalStatus)}
                 </strong>
                 .
               </p>

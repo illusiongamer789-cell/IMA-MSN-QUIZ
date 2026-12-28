@@ -216,3 +216,40 @@ test('upsertRetainedViolator deduplicates by userId and preserves highest violat
   assert.equal(updated[0].totalViolations, 3);
   assert.equal(updated[0].lastStatus, 'REINSTATED');
 });
+
+test('evaluateIntegritySummary keeps unflagged reviewStatus optional and flags conflictCount-only sessions as PENDING_REVIEW', () => {
+  const normal = evaluateIntegritySummary({
+    sessionId: 'sess_normal',
+    quizId: 'quiz_normal',
+    participantId: 'IMAMSN-2026-100',
+    participantName: 'Normal Student',
+    college: 'GMC',
+    events: [],
+    session: {
+      status: 'SUBMITTED',
+      startedAt: 1000,
+      submittedAt: 5000,
+    },
+  });
+  assert.equal(normal.flaggedForHumanReview, false);
+  assert.equal(normal.reviewStatus, undefined);
+  assert.ok(formatIntegrityReportCsv([normal]).includes('NOT_FLAGGED'));
+
+  const conflictOnly = evaluateIntegritySummary({
+    sessionId: 'sess_conflict',
+    quizId: 'quiz_conflict',
+    participantId: 'IMAMSN-2026-101',
+    participantName: 'Conflict Student',
+    college: 'GMC',
+    events: [],
+    session: {
+      status: 'IN_PROGRESS',
+      startedAt: 1000,
+      conflictCount: 1,
+    },
+  });
+  assert.equal(conflictOnly.flaggedForHumanReview, true);
+  assert.equal(conflictOnly.reviewStatus, 'PENDING_REVIEW');
+  assert.ok(formatIntegrityReportCsv([conflictOnly]).includes('PENDING_REVIEW'));
+});
+

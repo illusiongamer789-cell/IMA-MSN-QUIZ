@@ -479,7 +479,7 @@ export async function handleJoinLiveQuiz(params: {
       durationMinutes: quiz.durationMinutes,
       instructions: quiz.instructions,
       status: quiz.status,
-      resultApprovalStatus: quiz.resultApprovalStatus,
+      resultApprovalStatus: quiz.resultApprovalStatus ?? 'NOT_PREPARED',
       securityMode: quiz.config.securityMode ?? quiz.config.integrityPolicy.securityMode ?? 'ENHANCED',
       integrityPolicy: quiz.config.integrityPolicy,
       scoring: quiz.config.scoring,

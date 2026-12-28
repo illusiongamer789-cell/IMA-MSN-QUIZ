@@ -8,6 +8,7 @@
 import ExcelJS from 'exceljs';
 import { getEffectiveEventType, getEventLevelLabel, getEventTypeLabel } from './events';
 import { formatMaskedMobile } from './mobilePii';
+import { formatEnumLabel } from './statusFormat';
 import type {
   AttendanceStatus,
   EventAttendanceRecord,
@@ -185,7 +186,7 @@ export async function buildRegistrationsWorkbook(
       ev?.title ?? r.quizId,
       getEventTypeLabel(r.eventType ?? evType),
       getEventLevelLabel(ev?.competitionScope),
-      att ? att.status.replace(/_/g, ' ') : evType === 'WEBINAR' ? 'Not Recorded' : 'N/A',
+      att ? formatEnumLabel(att.status, 'Not Recorded') : evType === 'WEBINAR' ? 'Not Recorded' : 'N/A',
     ]);
     row.height = 20;
     const isAlt = idx % 2 === 1;
@@ -416,7 +417,7 @@ export async function buildWebinarAttendanceWorkbook(
       item.state,
       item.batchYear,
       item.registrationStatus,
-      item.status.replace(/_/g, ' '),
+      formatEnumLabel(item.status, 'Not Verified'),
       formatDateReadable(item.firstJoinAt),
       formatDateReadable(item.lastLeaveAt),
       formatDurationReadable(item.totalDurationSeconds),

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { ArrowUpRight, Menu, Moon, Pencil, Sun, X } from 'lucide-react';
+import { formatEnumLabel } from '../../../shared/statusFormat';
 import { BRANDING_CONFIG } from '../../config/branding';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
@@ -195,7 +196,7 @@ export function Navbar({ currentRoute, onNavigate }: NavbarProps) {
                   type="button"
                   data-tour={isParticipant ? 'participant-profile' : undefined}
                   onClick={handleUserIdentityClick}
-                  title={isParticipant ? 'Edit participant profile & MSN ID' : `Open ${user.role.replace('_', ' ')} dashboard`}
+                  title={isParticipant ? 'Edit participant profile & MSN ID' : `Open ${formatEnumLabel(user.role, 'USER')} dashboard`}
                   className={`group min-w-0 text-right leading-tight transition-colors ${
                     isParticipant
                       ? 'rounded-sm border border-transparent px-2 py-1 hover:border-[#0F766E]/35 hover:bg-white dark:hover:border-[#66D6CB]/40 dark:hover:bg-[#172329]'
@@ -212,7 +213,7 @@ export function Navbar({ currentRoute, onNavigate }: NavbarProps) {
                     )}
                   </span>
                   <span className="block truncate text-[11px] font-semibold text-[#3F6212] dark:text-[#B9D96B]">
-                    {isParticipant ? 'Participant · Edit' : user.role.replace('_', ' ')}
+                    {isParticipant ? 'Participant · Edit' : formatEnumLabel(user.role, 'USER')}
                   </span>
                 </button>
                 <button
@@ -311,7 +312,7 @@ export function Navbar({ currentRoute, onNavigate }: NavbarProps) {
                     )}
                   </span>
                   <span className="mt-0.5 block font-mono text-[11px] text-[#3F6212] dark:text-[#B9D96B]">
-                    {user.role.replace('_', ' ')} {user.participantId ? `· ${user.participantId}` : ''}
+                    {formatEnumLabel(user.role, 'USER')} {user.participantId ? `· ${user.participantId}` : ''}
                   </span>
                 </button>
               )}

@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { motion } from 'motion/react';
 import { ArrowLeft, ArrowRight, Calendar, Clock, Search, Users, X } from 'lucide-react';
+import { formatCompetitionScope } from '../../shared/statusFormat';
 import type { ParticipantQuizSummary } from '../../shared/quizFeeds';
 import type { QuizEvent } from '../../shared/types';
 import { useAuth } from '../context/AuthContext';
@@ -268,7 +269,7 @@ export function UpcomingQuizzesPage({ onNavigate }: UpcomingQuizzesPageProps) {
                       <span aria-hidden="true"> · </span>
                       <span>{quiz.category}</span>
                       <span aria-hidden="true"> · </span>
-                      <span>{quiz.competitionScope.replace('_', ' ')}</span>
+                      <span>{formatCompetitionScope(quiz.competitionScope)}</span>
                     </p>
                     <h2 className="type-card-title text-[#111B20] group-hover:text-[#0F766E] transition-colors dark:text-[#E8E8DE] dark:group-hover:text-[#66D6CB]">
                       {quiz.title}

@@ -14,11 +14,17 @@ import {
 } from 'lucide-react';
 import { getEffectiveEventType, getEventLevelLabel, getEventTypeLabel } from '../../shared/events';
 import { formatMaskedMobile } from '../../shared/mobilePii';
+import {
+  formatEnumLabel,
+  formatIntegrityReviewStatus,
+  formatResultApprovalStatus,
+  resolveIntegrityReviewStatus,
+  type ResolvedIntegrityReviewStatus,
+} from '../../shared/statusFormat';
 import type {
   AdminOverviewStats,
   AdminUserDirectoryEntry,
   AuditLogRecord,
-  IntegrityReviewStatus,
   IntegrityRiskCategory,
   IntegritySummary,
   PublicUser,
@@ -147,7 +153,7 @@ export function AdminDashboard({ onNavigate }: AdminDashboardProps) {
   const [integrityQuizFilter, setIntegrityQuizFilter] = useState('');
   const [integritySearch, setIntegritySearch] = useState('');
   const [integrityRiskFilter, setIntegrityRiskFilter] = useState<'ALL' | IntegrityRiskCategory>('ALL');
-  const [integrityReviewFilter, setIntegrityReviewFilter] = useState<'ALL' | IntegrityReviewStatus>('ALL');
+  const [integrityReviewFilter, setIntegrityReviewFilter] = useState<'ALL' | ResolvedIntegrityReviewStatus>('ALL');
   const [reviewSessionId, setReviewSessionId] = useState<string | null>(null);
   const [rejectNotesByQuiz, setRejectNotesByQuiz] = useState<Record<string, string>>({});
 
@@ -465,7 +471,7 @@ export function AdminDashboard({ onNavigate }: AdminDashboardProps) {
           <p className="text-sm leading-relaxed text-[#3E4D54] dark:text-[#A6B1B6]">
             You are currently signed in as{' '}
             <strong className="text-[#111B20] dark:text-[#E8E8DE]">{user.fullName}</strong> (
-            {user.role.replace('_', ' ')}). Continue to your authorized workspace or sign out.
+            {formatEnumLabel(user.role, 'USER')}). Continue to your authorized workspace or sign out.
           </p>
           <div className="flex flex-wrap gap-3">
             {onNavigate && (
@@ -643,11 +649,11 @@ export function AdminDashboard({ onNavigate }: AdminDashboardProps) {
     if (!regSearch.trim()) return true;
     const q = regSearch.toLowerCase();
     return (
-      r.fullName.toLowerCase().includes(q) ||
-      r.participantId.toLowerCase().includes(q) ||
-      r.email.toLowerCase().includes(q) ||
-      r.college.toLowerCase().includes(q) ||
-      r.state.toLowerCase().includes(q)
+      (r.fullName ?? '').toLowerCase().includes(q) ||
+      (r.participantId ?? '').toLowerCase().includes(q) ||
+      (r.email ?? '').toLowerCase().includes(q) ||
+      (r.college ?? '').toLowerCase().includes(q) ||
+      (r.state ?? '').toLowerCase().includes(q)
     );
   });
 
@@ -656,13 +662,18 @@ export function AdminDashboard({ onNavigate }: AdminDashboardProps) {
   );
   const filteredIntegrity = quizScopedIntegrity.filter((s) => {
     if (integrityRiskFilter !== 'ALL' && s.riskCategory !== integrityRiskFilter) return false;
-    if (integrityReviewFilter !== 'ALL' && s.reviewStatus !== integrityReviewFilter) return false;
+    if (
+      integrityReviewFilter !== 'ALL' &&
+      resolveIntegrityReviewStatus(s) !== integrityReviewFilter
+    ) {
+      return false;
+    }
     if (!integritySearch.trim()) return true;
     const q = integritySearch.trim().toLowerCase();
     return (
-      s.participantName.toLowerCase().includes(q) ||
-      s.participantId.toLowerCase().includes(q) ||
-      s.college.toLowerCase().includes(q) ||
+      (s.participantName ?? '').toLowerCase().includes(q) ||
+      (s.participantId ?? '').toLowerCase().includes(q) ||
+      (s.college ?? '').toLowerCase().includes(q) ||
       (s.quizTitle ?? '').toLowerCase().includes(q)
     );
   });
@@ -676,9 +687,10 @@ export function AdminDashboard({ onNavigate }: AdminDashboardProps) {
     activeCount: quizScopedIntegrity.filter((s) => s.sessionStatus === 'IN_PROGRESS').length,
     submittedCount: quizScopedIntegrity.filter((s) => s.sessionStatus === 'SUBMITTED').length,
     autoSubmittedCount: quizScopedIntegrity.filter((s) => s.sessionStatus === 'AUTO_SUBMITTED').length,
-    flaggedCount: quizScopedIntegrity.filter(
-      (s) => s.flaggedForHumanReview || s.reviewStatus === 'PENDING_REVIEW' || s.reviewStatus === 'ESCALATED'
-    ).length,
+    flaggedCount: quizScopedIntegrity.filter((s) => {
+      const status = resolveIntegrityReviewStatus(s);
+      return Boolean(s.flaggedForHumanReview) || status === 'PENDING_REVIEW' || status === 'ESCALATED';
+    }).length,
     lowCount: quizScopedIntegrity.filter((s) => s.riskCategory === 'LOW').length,
     moderateCount: quizScopedIntegrity.filter((s) => s.riskCategory === 'MODERATE').length,
     highCount: quizScopedIntegrity.filter((s) => s.riskCategory === 'HIGH').length,
@@ -903,7 +915,7 @@ export function AdminDashboard({ onNavigate }: AdminDashboardProps) {
                           {q.submittedSessionCount}
                         </td>
                         <td className="px-4 py-3 font-mono text-[#3E4D54] dark:text-[#A6B1B6]">
-                          {q.resultApprovalStatus.replace(/_/g, ' ')}
+                          {formatResultApprovalStatus(q.resultApprovalStatus)}
                         </td>
                       </tr>
                     ))}
@@ -1545,11 +1557,12 @@ export function AdminDashboard({ onNavigate }: AdminDashboardProps) {
                 aria-label="Filter by Administrator review status"
                 value={integrityReviewFilter}
                 onChange={(e) =>
-                  setIntegrityReviewFilter(e.target.value as 'ALL' | IntegrityReviewStatus)
+                  setIntegrityReviewFilter(e.target.value as 'ALL' | ResolvedIntegrityReviewStatus)
                 }
                 className="min-h-[40px] rounded-sm border border-[#111B20]/20 dark:border-[#75838A]/35 bg-[#F4F5EF] dark:bg-[#111B20] px-3 text-xs text-[#111B20] dark:text-[#E8E8DE] focus:border-[#0F766E] dark:focus:border-[#66D6CB] focus:outline-none"
               >
                 <option value="ALL">All Review Statuses</option>
+                <option value="NOT_FLAGGED">Not Flagged</option>
                 <option value="PENDING_REVIEW">Pending Review</option>
                 <option value="CLEARED">Cleared</option>
                 <option value="REVIEWED">Reviewed</option>
@@ -1586,14 +1599,17 @@ export function AdminDashboard({ onNavigate }: AdminDashboardProps) {
                           : row.riskCategory === 'MODERATE'
                             ? 'text-amber-700 dark:text-amber-300 font-semibold'
                             : 'text-[#3F6212] dark:text-[#B9D96B] font-medium';
+                      const resolvedReviewStatus = resolveIntegrityReviewStatus(row);
                       const reviewColor =
-                        row.reviewStatus === 'ESCALATED'
+                        resolvedReviewStatus === 'ESCALATED'
                           ? 'text-rose-700 dark:text-rose-300'
-                          : row.reviewStatus === 'CLEARED'
+                          : resolvedReviewStatus === 'CLEARED'
                             ? 'text-[#3F6212] dark:text-[#B9D96B]'
-                            : row.reviewStatus === 'REVIEWED'
+                            : resolvedReviewStatus === 'REVIEWED'
                               ? 'text-[#0F766E] dark:text-[#66D6CB]'
-                              : 'text-amber-700 dark:text-amber-300';
+                              : resolvedReviewStatus === 'PENDING_REVIEW'
+                                ? 'text-amber-700 dark:text-amber-300'
+                                : 'text-[#5A6870] dark:text-[#93A0A6]';
                       return (
                         <tr key={row.sessionId} className="hover:bg-[#F4F5EF] dark:hover:bg-[#111B20]/60">
                           <td className="px-4 py-3">
@@ -1622,11 +1638,11 @@ export function AdminDashboard({ onNavigate }: AdminDashboardProps) {
                           <td className="px-4 py-3 text-right font-mono tabular-nums text-[#111B20] dark:text-[#E8E8DE]">
                             <div>
                               {row.totalEvents} events ·{' '}
-                              {(row.totalInterruptionDurationMs / 1000).toFixed(1)}s
+                              {((row.totalInterruptionDurationMs ?? 0) / 1000).toFixed(1)}s
                             </div>
-                            {row.conflictCount > 0 && (
+                            {(row.conflictCount ?? 0) > 0 && (
                               <div className="text-[11px] text-rose-600 dark:text-rose-300">
-                                {row.conflictCount} session conflict{row.conflictCount > 1 ? 's' : ''}
+                                {row.conflictCount} session conflict{(row.conflictCount ?? 0) > 1 ? 's' : ''}
                               </div>
                             )}
                           </td>
@@ -1637,7 +1653,7 @@ export function AdminDashboard({ onNavigate }: AdminDashboardProps) {
                             </div>
                           </td>
                           <td className={`px-4 py-3 font-mono text-[11px] font-semibold ${reviewColor}`}>
-                            <div>{row.reviewStatus.replace(/_/g, ' ')}</div>
+                            <div>{formatIntegrityReviewStatus(row)}</div>
                             {row.reviewedByName && (
                               <div className="font-sans font-normal text-[#5A6870] dark:text-[#93A0A6]">
                                 {row.reviewedByName}
@@ -1703,7 +1719,7 @@ export function AdminDashboard({ onNavigate }: AdminDashboardProps) {
                     </div>
                     <div className="flex flex-wrap items-center gap-3">
                       <span className="font-mono text-xs font-semibold text-[#3F6212] dark:text-[#B9D96B]">
-                        Status: {report.approvalStatus.replace(/_/g, ' ')}
+                        Status: {formatResultApprovalStatus(report.approvalStatus)}
                       </span>
                       <button
                         type="button"
