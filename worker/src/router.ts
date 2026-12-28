@@ -1484,6 +1484,7 @@ export function createWorkerFetchHandler(deps?: WorkerDependencies) {
         case 'D1_MY_RESULT': {
           const data = await handleD1MyResult({
             env,
+            store,
             actor,
             quizId: route.quizId,
           });

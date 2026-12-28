@@ -88,6 +88,14 @@ export async function handleD1Enroll(params: {
 }): Promise<Record<string, unknown>> {
   const db = requireQuizDb(params.env);
   const quiz = await getQuizOrThrow(params.store, params.quizId);
+  if (
+    !quiz.registrationOpen ||
+    quiz.status === 'DRAFT' ||
+    quiz.status === 'COMPLETED' ||
+    quiz.status === 'ARCHIVED'
+  ) {
+    throw new WorkerHttpError('Registration is not currently open for this quiz.', 409);
+  }
   const capacity =
     typeof quiz.participantCapacity === 'number' && quiz.participantCapacity > 0
       ? quiz.participantCapacity
@@ -198,6 +206,7 @@ export async function handleD1JoinSession(params: {
       quiz.assignedQuizMasterIds.includes(params.actor.uid));
 
   const participant = await joinSessionParticipantD1(db, {
+    quizId: quiz.id,
     sessionId: params.sessionId,
     userId: params.actor.uid,
     role: isHost ? 'HOST' : 'PARTICIPANT',
@@ -277,8 +286,17 @@ export async function handleD1SubmitResponse(params: {
   const attemptId = typeof params.body.attemptId === 'string' ? params.body.attemptId : '';
   const questionId = typeof params.body.questionId === 'string' ? params.body.questionId : '';
   const rawOption = params.body.selectedOptionIndex;
-  const selectedOptionIndex =
-    rawOption === null || rawOption === undefined ? null : Number(rawOption);
+  let selectedOptionIndex: number | null;
+  if (rawOption === null || rawOption === undefined) {
+    selectedOptionIndex = null;
+  } else if (typeof rawOption === 'number' && Number.isInteger(rawOption) && rawOption >= 0) {
+    selectedOptionIndex = rawOption;
+  } else {
+    throw new WorkerHttpError(
+      'Selected option index must be a non-negative integer or null.',
+      400
+    );
+  }
 
   // Explicitly ignore any client-supplied userId, score, isCorrect, or awardedMarks
   const result = await submitResponseD1(db, {
@@ -364,6 +382,10 @@ export async function handleD1Leaderboard(params: {
       Array.isArray(quiz.assignedQuizMasterIds) &&
       quiz.assignedQuizMasterIds.includes(params.actor.uid));
 
+  if (!isStaff && quiz.config.leaderboardEnabled === false) {
+    throw new WorkerHttpError('Leaderboard is disabled for this quiz.', 403);
+  }
+
   const limitParam = Number(params.url.searchParams.get('limit') ?? '50');
   const offsetParam = Number(params.url.searchParams.get('offset') ?? '0');
 
@@ -378,16 +400,27 @@ export async function handleD1Leaderboard(params: {
 
 export async function handleD1MyResult(params: {
   env: WorkerEnv;
+  store: FirestoreStore;
   actor: AuthenticatedActor;
   quizId: string;
 }): Promise<Record<string, unknown>> {
   const db = requireQuizDb(params.env);
+  const quiz = await getQuizOrThrow(params.store, params.quizId);
+  const isStaff =
+    params.actor.role === 'ADMIN' ||
+    (params.actor.role === 'QUIZ_MASTER' &&
+      Array.isArray(quiz.assignedQuizMasterIds) &&
+      quiz.assignedQuizMasterIds.includes(params.actor.uid));
+
   const result = await getParticipantResultD1(db, {
-    quizId: params.quizId,
+    quizId: quiz.id,
     userId: params.actor.uid,
   });
   if (!result) {
     throw new WorkerHttpError('No result found for your account in this quiz.', 404);
+  }
+  if (!isStaff && result.approval_status !== 'APPROVED_PUBLISHED') {
+    throw new WorkerHttpError('Results for this quiz have not been published yet.', 403);
   }
   return { result };
 }

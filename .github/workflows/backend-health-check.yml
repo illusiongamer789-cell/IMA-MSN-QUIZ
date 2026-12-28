@@ -48,16 +48,18 @@ jobs:
             https://ima-msn-quiz-api.theprogrammerdevansh.workers.dev/api/health/ready)
 
           if [ "$HTTP_CODE" != "200" ]; then
-            echo "::error::Backend readiness check failed. HTTP $HTTP_CODE"
-            cat response.json || true
+            DIAG=$(node -e 'const fs=require("fs");try{const b=JSON.parse(fs.readFileSync("response.json","utf8"));console.log(JSON.stringify({status:typeof b.status==="string"?b.status:"not_ready",code:typeof b.code==="string"?b.code:"UNKNOWN"}));}catch{console.log("{\"status\":\"not_ready\",\"code\":\"UNPARSEABLE\"}");}' 2>/dev/null || echo '{"status":"not_ready","code":"UNKNOWN"}')
+            echo "::error::Backend readiness check failed. HTTP $HTTP_CODE ($DIAG)"
+            rm -f response.json
             exit 1
           fi
 
-          if ! grep -q '"status":"ready"' response.json; then
-            echo "::error::Unexpected backend readiness response."
-            cat response.json || true
+          if ! node -e 'const fs=require("fs");const b=JSON.parse(fs.readFileSync("response.json","utf8"));process.exit(b.status==="ready"?0:1);'; then
+            echo "::error::Unexpected backend readiness response (expected status=ready)."
+            rm -f response.json
             exit 1
           fi
+          rm -f response.json
 
           echo "Worker and Firestore connectivity verified."
 

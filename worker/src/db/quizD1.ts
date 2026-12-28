@@ -25,6 +25,32 @@ export const REQUIRED_D1_TABLES = [
   'quiz_results',
 ] as const;
 
+export const REQUIRED_D1_INDEXES = [
+  'idx_enrollments_user_status',
+  'idx_enrollments_quiz_status',
+  'idx_sessions_quiz_status',
+  'idx_session_participants_user',
+  'idx_session_participants_role',
+  'idx_attempts_quiz_status',
+  'idx_attempts_user',
+  'idx_responses_attempt_question',
+  'idx_responses_quiz_question',
+  'idx_responses_session_user',
+  'idx_responses_idempotency',
+  'idx_results_leaderboard',
+  'idx_results_approval_rank',
+] as const;
+
+export const FORBIDDEN_D1_PII_COLUMNS = [
+  'email',
+  'mobile',
+  'phone',
+  'password',
+  'full_name',
+  'fullname',
+  'college',
+] as const;
+
 export type D1EnrollmentStatus = 'REGISTERED' | 'WAITLISTED' | 'CANCELLED';
 export type D1SessionMode = 'INDIVIDUAL' | 'SYNCHRONIZED';
 export type D1SessionStatus = 'WAITING' | 'LIVE' | 'PAUSED' | 'ENDED';
@@ -643,6 +669,7 @@ export async function getQuizSessionD1(
 export async function joinSessionParticipantD1(
   db: D1DatabaseLike,
   params: {
+    quizId?: string;
     sessionId: string;
     userId: string;
     role: D1ParticipantRole;
@@ -656,6 +683,14 @@ export async function joinSessionParticipantD1(
   const now = Math.floor(params.now);
 
   try {
+    if (params.quizId) {
+      const expectedQuizId = assertValidKey(params.quizId, 'Quiz ID');
+      const session = await getQuizSessionD1(db, sessionId);
+      if (!session || session.quiz_id !== expectedQuizId) {
+        throw new WorkerHttpError('Quiz session not found for this quiz.', 404);
+      }
+    }
+
     await db
       .prepare(
         `INSERT INTO session_participants
@@ -1057,6 +1092,10 @@ export async function submitResponseD1(
 
     if (ctx.session_status === 'ENDED') {
       throw new WorkerHttpError('This quiz session has ended.', 409);
+    }
+
+    if (ctx.session_status === 'PAUSED') {
+      throw new WorkerHttpError('This quiz session is currently paused.', 409);
     }
 
     if (ctx.session_mode === 'SYNCHRONIZED' && ctx.responses_locked === 1) {

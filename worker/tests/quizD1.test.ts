@@ -21,14 +21,17 @@ import {
   exportQuizResultsRowsD1,
   finalizeAttemptD1,
   getLeaderboardD1,
+  joinSessionParticipantD1,
   startOrRecoverAttemptD1,
   submitResponseD1,
   upsertQuizSessionD1,
 } from '../src/db/quizD1';
 import {
   handleAdminD1Status,
+  handleD1Enroll,
   handleD1ExportResults,
   handleD1Leaderboard,
+  handleD1MyResult,
   handleD1SubmitResponse,
 } from '../src/handlers/d1Handlers';
 import { createWorkerFetchHandler } from '../src/router';
@@ -845,3 +848,193 @@ test('100-participant × 30-question concurrent load test measures latency, zero
     raw.close();
   }
 });
+
+test('D1 security hardening blocks cross-quiz session joins, paused submissions, invalid option types, closed enrollments, and unapproved my-result access', async () => {
+  const { db, raw } = createSqliteD1Adapter(true);
+  const store = new MockFirestoreStore();
+  const now = 1_760_000_000_000;
+  try {
+    const draftQuiz = makeQuiz('qz_draft', ['qm_1']);
+    draftQuiz.status = 'DRAFT';
+    draftQuiz.registrationOpen = false;
+    await store.setDoc('quizzes/qz_draft', draftQuiz as unknown as Record<string, unknown>);
+
+    const liveQuiz = makeQuiz('qz_live', ['qm_1']);
+    liveQuiz.config.leaderboardEnabled = false;
+    await store.setDoc('quizzes/qz_live', liveQuiz as unknown as Record<string, unknown>);
+
+    const envWithDb: WorkerEnv = { FIREBASE_PROJECT_ID: 'p', FIREBASE_DATABASE_ID: 'd', QUIZ_DB: db };
+    const participant = makeActor('u_part', 'PARTICIPANT', now);
+    const qm = makeActor('qm_1', 'QUIZ_MASTER', now);
+
+    // Closed/draft enrollment rejected
+    await assert.rejects(
+      () =>
+        handleD1Enroll({
+          env: envWithDb,
+          store,
+          actor: participant,
+          quizId: 'qz_draft',
+          body: {},
+          now,
+        }),
+      /not currently open/i
+    );
+
+    // Cross-quiz session join rejected
+    await upsertQuizSessionD1(db, {
+      sessionId: 'sess_live_only',
+      quizId: 'qz_live',
+      mode: 'INDIVIDUAL',
+      status: 'PAUSED',
+      createdBy: 'qm_1',
+      now,
+    });
+    await assert.rejects(
+      () =>
+        joinSessionParticipantD1(db, {
+          quizId: 'qz_draft',
+          sessionId: 'sess_live_only',
+          userId: 'u_part',
+          role: 'PARTICIPANT',
+          now,
+        }),
+      /not found for this quiz/i
+    );
+
+    const attempt = await startOrRecoverAttemptD1(db, {
+      quizId: 'qz_live',
+      sessionId: 'sess_live_only',
+      userId: 'u_part',
+      questionOrder: ['q_1'],
+      optionMaps: {},
+      durationMinutes: 15,
+      now,
+    });
+
+    // Empty string / string / float option indices rejected (never coerced to 0)
+    await assert.rejects(
+      () =>
+        handleD1SubmitResponse({
+          env: envWithDb,
+          actor: participant,
+          quizId: 'qz_live',
+          sessionId: 'sess_live_only',
+          body: { attemptId: attempt.attempt.attemptId, questionId: 'q_1', selectedOptionIndex: '' },
+          now,
+        }),
+      /non-negative integer/i
+    );
+    await assert.rejects(
+      () =>
+        handleD1SubmitResponse({
+          env: envWithDb,
+          actor: participant,
+          quizId: 'qz_live',
+          sessionId: 'sess_live_only',
+          body: { attemptId: attempt.attempt.attemptId, questionId: 'q_1', selectedOptionIndex: 1.5 },
+          now,
+        }),
+      /non-negative integer/i
+    );
+
+    // Paused INDIVIDUAL session rejects submissions
+    await assert.rejects(
+      () =>
+        submitResponseD1(db, {
+          quizId: 'qz_live',
+          sessionId: 'sess_live_only',
+          attemptId: attempt.attempt.attemptId,
+          userId: 'u_part',
+          questionId: 'q_1',
+          selectedOptionIndex: 0,
+          now: now + 1000,
+        }),
+      /paused/i
+    );
+
+    // Leaderboard disabled blocks participants
+    await assert.rejects(
+      () =>
+        handleD1Leaderboard({
+          env: envWithDb,
+          store,
+          actor: participant,
+          quizId: 'qz_live',
+          url: new URL('https://worker.test/api/d1/quizzes/qz_live/leaderboard'),
+        }),
+      /disabled/i
+    );
+
+    // Unapproved result cannot be viewed by participant, CAN be viewed by assigned QM
+    const { questions, answerKeys } = makeQuestionsAndKeys(1, 'qz_live');
+    await calculateAndSaveResultsD1(db, {
+      quizId: 'qz_live',
+      questions,
+      answerKeys,
+      scoring: liveQuiz.config.scoring,
+      defaultQuestionTimerSeconds: 30,
+      approvalStatus: 'AWAITING_APPROVAL',
+      now: now + 2000,
+    });
+    await assert.rejects(
+      () =>
+        handleD1MyResult({
+          env: envWithDb,
+          store,
+          actor: participant,
+          quizId: 'qz_live',
+        }),
+      /not been published/i
+    );
+    const qmLb = await handleD1Leaderboard({
+      env: envWithDb,
+      store,
+      actor: qm,
+      quizId: 'qz_live',
+      url: new URL('https://worker.test/api/d1/quizzes/qz_live/leaderboard'),
+    });
+    assert.equal((qmLb.leaderboard as unknown[]).length, 1);
+  } finally {
+    raw.close();
+  }
+});
+
+test('provision-d1.mjs generates isolated ephemeral staging Wrangler config, validates UUIDs, and blocks unapproved production runs', async () => {
+  const mod = (await import('../scripts/provision-d1.mjs')) as {
+    generateEphemeralWranglerConfig: (opts: {
+      env: string;
+      databaseId: string;
+      baseTomlText: string;
+      mainPath?: string;
+      migrationsDir?: string;
+    }) => string;
+    hasRealProductionD1Binding: (tomlText: string) => boolean;
+    parseArgs: (argv: string[]) => { env: string; operation: string; deployWorker: boolean };
+    validateUuid: (uuid: string) => string;
+  };
+
+  const baseToml = fs.readFileSync(path.resolve('worker/wrangler.toml'), 'utf8');
+  assert.equal(mod.hasRealProductionD1Binding(baseToml), false);
+
+  assert.throws(() => mod.validateUuid('not-a-uuid'));
+  assert.throws(() => mod.validateUuid('<REAL_STAGING_D1_UUID>'));
+  assert.throws(() => mod.parseArgs(['--env', 'production', '--operation', 'migrate-and-verify']));
+
+  const testUuid = '12345678-1234-4234-8234-123456789abc';
+  const stagingToml = mod.generateEphemeralWranglerConfig({
+    env: 'staging',
+    databaseId: testUuid,
+    baseTomlText: baseToml,
+    mainPath: '/abs/worker/src/index.ts',
+    migrationsDir: '/abs/worker/migrations',
+  });
+  assert.ok(stagingToml.includes('name = "ima-msn-quiz-api-staging"'));
+  assert.ok(stagingToml.includes('QUIZ_DB_MODE = "d1"'));
+  assert.ok(stagingToml.includes('binding = "QUIZ_DB"'));
+  assert.ok(stagingToml.includes('database_name = "ima-msn-quiz-db-staging"'));
+  assert.ok(stagingToml.includes(`database_id = "${testUuid}"`));
+  assert.ok(stagingToml.includes('migrations_dir = "/abs/worker/migrations"'));
+  assert.equal(mod.hasRealProductionD1Binding(stagingToml), true); // top-level ephemeral config has real UUID
+});
+
