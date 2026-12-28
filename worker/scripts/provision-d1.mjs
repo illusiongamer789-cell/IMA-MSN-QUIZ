@@ -65,6 +65,12 @@ export const FORBIDDEN_D1_PII_COLUMNS = [
 
 export const EXPECTED_MIGRATIONS = ['0001_initial_quiz_db.sql'];
 
+// Verified directly against `npx --yes wrangler@4.177.0 d1 create --help`.
+// Note: Regional placement hints optimize proximity; they do NOT guarantee
+// country- or city-specific physical data residency (e.g., Mumbai / India).
+export const DEFAULT_D1_LOCATION = 'apac';
+export const SUPPORTED_D1_LOCATIONS = ['weur', 'eeur', 'apac', 'oc', 'wnam', 'enam'];
+
 export const ENV_TARGETS = {
   staging: {
     databaseName: 'ima-msn-quiz-db-staging',
@@ -81,6 +87,16 @@ export const ENV_TARGETS = {
 };
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function validateLocation(location) {
+  const clean = String(location ?? '').trim().toLowerCase();
+  if (!SUPPORTED_D1_LOCATIONS.includes(clean)) {
+    throw new Error(
+      `Unsupported Cloudflare D1 placement hint "${clean || '<empty>'}". Supported values for ${WRANGLER_PKG}: ${SUPPORTED_D1_LOCATIONS.join(', ')}.`
+    );
+  }
+  return clean;
+}
 
 export function validateUuid(uuid) {
   const clean = String(uuid ?? '').trim();
@@ -192,12 +208,16 @@ export function generateEphemeralWranglerConfig(options) {
   ].join('\n');
 }
 
-export function parseArgs(argv) {
+export function parseArgs(argv, envVars = process.env) {
   let env = 'staging';
   let operation = 'provision-and-deploy';
   let deployWorker = false;
   let allowProduction = false;
   let summaryFile = '';
+  let location =
+    envVars && envVars.D1_LOCATION !== undefined && String(envVars.D1_LOCATION).trim() !== ''
+      ? String(envVars.D1_LOCATION)
+      : DEFAULT_D1_LOCATION;
 
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
@@ -206,6 +226,14 @@ export function parseArgs(argv) {
       i += 1;
     } else if (arg === '--operation' && argv[i + 1]) {
       operation = String(argv[i + 1]).trim().toLowerCase();
+      i += 1;
+    } else if (arg === '--location') {
+      if (i + 1 >= argv.length || String(argv[i + 1]).startsWith('--')) {
+        throw new Error(
+          `Flag --location requires a value (${SUPPORTED_D1_LOCATIONS.join(', ')}).`
+        );
+      }
+      location = String(argv[i + 1]);
       i += 1;
     } else if (arg === '--migrate-only') {
       operation = 'migrate-and-verify';
@@ -228,6 +256,7 @@ export function parseArgs(argv) {
   if (!allowedOps.includes(operation)) {
     throw new Error(`Unsupported --operation "${operation}". Use: ${allowedOps.join(', ')}`);
   }
+  const validatedLocation = validateLocation(location);
   if (env === 'production' && !allowProduction) {
     throw new Error(
       'Refusing to run against production without explicit --allow-production confirmation flag.'
@@ -237,6 +266,7 @@ export function parseArgs(argv) {
   return {
     env,
     operation,
+    location: validatedLocation,
     deployWorker: deployWorker || operation === 'provision-and-deploy',
     allowProduction,
     summaryFile,
@@ -264,30 +294,56 @@ function runWrangler(args, capture = false) {
   });
 }
 
-function findExistingDatabase(databaseName) {
-  const raw = runWrangler(['d1', 'list', '--json'], true);
+function findExistingDatabase(databaseName, execFn = runWrangler) {
+  const raw = execFn(['d1', 'list', '--json'], true);
   const parsed = JSON.parse(raw);
   const rows = Array.isArray(parsed) ? parsed : [];
   return rows.find((row) => row && row.name === databaseName) ?? null;
 }
 
-function ensureDatabase(databaseName, allowCreate) {
-  const existing = findExistingDatabase(databaseName);
+export function ensureDatabase(databaseName, allowCreate, options = {}) {
+  const location = validateLocation(options.location ?? DEFAULT_D1_LOCATION);
+  const execFn = options.runWranglerFn ?? runWrangler;
+  const logFn = options.logFn ?? console.log;
+
+  const existing = findExistingDatabase(databaseName, execFn);
   if (existing?.uuid) {
-    return { uuid: validateUuid(existing.uuid), created: false };
+    logFn(
+      `Existing D1 database "${databaseName}" found. Placement hint "${location}" was not applied because existing databases cannot be moved in place.`
+    );
+    return {
+      uuid: validateUuid(existing.uuid),
+      created: false,
+      requestedLocation: location,
+      placementApplied: false,
+    };
   }
   if (!allowCreate) {
     throw new Error(
       `D1 database "${databaseName}" does not exist yet. Run operation "provision-and-deploy" first.`
     );
   }
-  console.log(`Creating Cloudflare D1 database "${databaseName}"...`);
-  runWrangler(['d1', 'create', databaseName]);
-  const created = findExistingDatabase(databaseName);
+  logFn(
+    `Creating Cloudflare D1 database "${databaseName}" with placement hint "${location}" (regional hint only; does not guarantee city/country residency)...`
+  );
+  try {
+    execFn(['d1', 'create', databaseName, '--location', location], false);
+  } catch (err) {
+    const detail = err instanceof Error ? err.message : String(err);
+    throw new Error(
+      `Failed to create Cloudflare D1 database "${databaseName}" with placement hint "${location}". Refusing to fall back to automatic placement. Details: ${detail}`
+    );
+  }
+  const created = findExistingDatabase(databaseName, execFn);
   if (!created?.uuid) {
     throw new Error(`Could not confirm UUID for newly created D1 database "${databaseName}".`);
   }
-  return { uuid: validateUuid(created.uuid), created: true };
+  return {
+    uuid: validateUuid(created.uuid),
+    created: true,
+    requestedLocation: location,
+    placementApplied: true,
+  };
 }
 
 function queryRemoteJson(databaseName, configPath, sql) {
@@ -388,6 +444,8 @@ function main() {
     operation: args.operation,
     databaseName: args.target.databaseName,
     workerName: args.target.workerName,
+    requestedLocation: args.location,
+    placementApplied: false,
     databaseId: null,
     databaseCreated: false,
     migrationStatus: 'skipped',
@@ -396,12 +454,18 @@ function main() {
     timestamp: new Date().toISOString(),
   };
 
+  console.log(
+    `Provisioning plan: env=${args.env} operation=${args.operation} database=${args.target.databaseName} requestedLocation=${args.location}`
+  );
   const allowCreate = args.operation === 'provision-and-deploy';
-  const dbInfo = ensureDatabase(args.target.databaseName, allowCreate);
+  const dbInfo = ensureDatabase(args.target.databaseName, allowCreate, {
+    location: args.location,
+  });
   summary.databaseId = dbInfo.uuid;
   summary.databaseCreated = dbInfo.created;
+  summary.placementApplied = dbInfo.placementApplied;
   console.log(
-    `Database "${args.target.databaseName}" ${dbInfo.created ? 'created' : 'reused'} (id=${dbInfo.uuid}).`
+    `Database "${args.target.databaseName}" ${dbInfo.created ? 'created' : 'reused'} (id=${dbInfo.uuid}, requestedLocation=${dbInfo.requestedLocation}, placementApplied=${dbInfo.placementApplied}).`
   );
 
   const ephemeralToml = generateEphemeralWranglerConfig({

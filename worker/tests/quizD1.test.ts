@@ -1038,3 +1038,142 @@ test('provision-d1.mjs generates isolated ephemeral staging Wrangler config, val
   assert.equal(mod.hasRealProductionD1Binding(stagingToml), true); // top-level ephemeral config has real UUID
 });
 
+test('provision-d1.mjs enforces validated APAC placement on new DB creation without silent fallback or recreating existing DBs', async () => {
+  const mod = (await import('../scripts/provision-d1.mjs')) as {
+    DEFAULT_D1_LOCATION: string;
+    SUPPORTED_D1_LOCATIONS: string[];
+    validateLocation: (location: string) => string;
+    parseArgs: (
+      argv: string[],
+      envVars?: Record<string, string | undefined>
+    ) => { env: string; operation: string; location: string; deployWorker: boolean };
+    ensureDatabase: (
+      databaseName: string,
+      allowCreate: boolean,
+      options?: {
+        location?: string;
+        runWranglerFn?: (args: string[], capture?: boolean) => string;
+        logFn?: (msg: string) => void;
+      }
+    ) => {
+      uuid: string;
+      created: boolean;
+      requestedLocation: string;
+      placementApplied: boolean;
+    };
+  };
+
+  assert.equal(mod.DEFAULT_D1_LOCATION, 'apac');
+  for (const hint of ['weur', 'eeur', 'apac', 'oc', 'wnam', 'enam']) {
+    assert.equal(mod.validateLocation(hint.toUpperCase()), hint);
+  }
+  for (const bad of ['', 'mumbai', 'india', 'in', 'ap-south-1', 'auto']) {
+    assert.throws(() => mod.validateLocation(bad), /Unsupported Cloudflare D1 placement hint/i);
+  }
+
+  // parseArgs defaults to apac, respects D1_LOCATION, lets --location override, and rejects bad values
+  assert.equal(mod.parseArgs(['--env', 'staging'], {}).location, 'apac');
+  assert.equal(mod.parseArgs(['--env', 'staging'], { D1_LOCATION: 'weur' }).location, 'weur');
+  assert.equal(
+    mod.parseArgs(['--env', 'staging', '--location', 'apac'], { D1_LOCATION: 'weur' }).location,
+    'apac'
+  );
+  assert.throws(() => mod.parseArgs(['--env', 'staging', '--location', 'mumbai'], {}));
+  assert.throws(() => mod.parseArgs(['--env', 'staging'], { D1_LOCATION: 'india' }));
+  assert.throws(() => mod.parseArgs(['--env', 'staging', '--location'], {}));
+  assert.throws(() => mod.parseArgs(['--env', 'production', '--location', 'apac'], {}));
+
+  const newUuid = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
+  const existingUuid = '11111111-2222-4333-8444-555555555555';
+  const logs: string[] = [];
+
+  // 1. provision-and-deploy creates missing database WITH --location apac
+  const createCalls: string[][] = [];
+  let createdFlag = false;
+  const createdRes = mod.ensureDatabase('ima-msn-quiz-db-staging', true, {
+    location: 'apac',
+    logFn: (m) => logs.push(m),
+    runWranglerFn: (args) => {
+      createCalls.push(args);
+      if (args[0] === 'd1' && args[1] === 'list') {
+        return JSON.stringify(
+          createdFlag ? [{ name: 'ima-msn-quiz-db-staging', uuid: newUuid }] : []
+        );
+      }
+      if (args[0] === 'd1' && args[1] === 'create') {
+        createdFlag = true;
+        return '';
+      }
+      throw new Error(`Unexpected wrangler call: ${args.join(' ')}`);
+    },
+  });
+  assert.deepEqual(createCalls[1], ['d1', 'create', 'ima-msn-quiz-db-staging', '--location', 'apac']);
+  assert.deepEqual(createdRes, {
+    uuid: newUuid,
+    created: true,
+    requestedLocation: 'apac',
+    placementApplied: true,
+  });
+
+  // 2. Rejected placement MUST fail clearly and NOT fall back to `d1 create <name>` without --location
+  const fallbackCalls: string[][] = [];
+  assert.throws(
+    () =>
+      mod.ensureDatabase('ima-msn-quiz-db-staging', true, {
+        location: 'apac',
+        logFn: () => {},
+        runWranglerFn: (args) => {
+          fallbackCalls.push(args);
+          if (args[0] === 'd1' && args[1] === 'list') return '[]';
+          throw new Error('Cloudflare rejected placement');
+        },
+      }),
+    /Refusing to fall back to automatic placement/i
+  );
+  assert.equal(fallbackCalls.filter((c) => c[1] === 'create').length, 1);
+  assert.ok(fallbackCalls[1].includes('--location'));
+
+  // 3. Existing database is reused and NOT recreated or moved
+  const reuseCalls: string[][] = [];
+  const reusedRes = mod.ensureDatabase('ima-msn-quiz-db-staging', true, {
+    location: 'apac',
+    logFn: () => {},
+    runWranglerFn: (args) => {
+      reuseCalls.push(args);
+      if (args[0] === 'd1' && args[1] === 'list') {
+        return JSON.stringify([{ name: 'ima-msn-quiz-db-staging', uuid: existingUuid }]);
+      }
+      throw new Error(`Should not invoke: ${args.join(' ')}`);
+    },
+  });
+  assert.equal(reuseCalls.length, 1);
+  assert.deepEqual(reusedRes, {
+    uuid: existingUuid,
+    created: false,
+    requestedLocation: 'apac',
+    placementApplied: false,
+  });
+
+  // 4. verify-only and migrate-and-verify (allowCreate=false) NEVER create a missing database
+  for (const op of ['verify-only', 'migrate-and-verify']) {
+    const parsed = mod.parseArgs(['--env', 'staging', '--operation', op], { D1_LOCATION: 'apac' });
+    const allowCreate = parsed.operation === 'provision-and-deploy';
+    assert.equal(allowCreate, false);
+    const guardCalls: string[][] = [];
+    assert.throws(
+      () =>
+        mod.ensureDatabase('ima-msn-quiz-db-staging', allowCreate, {
+          location: parsed.location,
+          logFn: () => {},
+          runWranglerFn: (args) => {
+            guardCalls.push(args);
+            return '[]';
+          },
+        }),
+      /does not exist yet/i
+    );
+    assert.equal(guardCalls.filter((c) => c[1] === 'create').length, 0);
+  }
+});
+
+

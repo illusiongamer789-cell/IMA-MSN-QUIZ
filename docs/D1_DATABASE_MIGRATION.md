@@ -25,6 +25,13 @@ No manual Wrangler commands or hardcoded database UUIDs are required:
    - It runs `wrangler d1 migrations apply --remote` and remote schema verification (6 tables, 13 indexes, 0 PII columns, foreign key definitions, `d1_migrations` history).
    - On `provision-and-deploy`, it deploys `ima-msn-quiz-api-staging` using that same ephemeral config, then deletes the temporary config file in `finally`.
 
+### Regional Placement Hint (`apac`)
+- The staging provisioning workflow defaults to `D1_LOCATION: apac` (`wrangler@4.177.0 d1 create <name> --location apac`), which is the intended regional placement hint for users in India.
+- **`apac` is a regional Asia-Pacific placement hint, NOT a guarantee of physical data residency in Mumbai or India.**
+- Cloudflare D1 placement is chosen **only when creating a new database**. Existing databases cannot be moved in place — changing placement later requires creating a replacement database and migrating data.
+- If a database already exists, `worker/scripts/provision-d1.mjs` reuses it without recreating or moving it and records `placementApplied: false` in the summary.
+- After deleting the old staging database manually, trigger **Actions → D1 Staging Provision and Deploy → Run workflow** with `operation: provision-and-deploy` and `environment: staging` to recreate `ima-msn-quiz-db-staging` in `apac`, apply all migrations, verify schema, and redeploy `ima-msn-quiz-api-staging` bound to the new UUID.
+
 ### Required GitHub Settings
 - **Environment:** `GitHub Repository → Settings → Environments → New environment → staging`
 - **Minimum required secrets in `staging`:**

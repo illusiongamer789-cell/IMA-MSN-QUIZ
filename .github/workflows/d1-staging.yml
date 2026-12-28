@@ -32,6 +32,9 @@ concurrency:
   group: d1-staging-deployment
   cancel-in-progress: false
 
+env:
+  D1_LOCATION: apac
+
 jobs:
   staging_d1:
     name: Provision, Migrate, Verify & Deploy Staging D1
@@ -79,7 +82,14 @@ jobs:
               exit 1
             fi
           done
-          echo "Preflight verified: operation=$OPERATION target_db=ima-msn-quiz-db-staging target_worker=ima-msn-quiz-api-staging wrangler=4.177.0"
+          case "$D1_LOCATION" in
+            apac|weur|eeur|oc|wnam|enam) ;;
+            *)
+              echo "::error::Invalid D1_LOCATION '$D1_LOCATION'. Supported values: weur, eeur, apac, oc, wnam, enam."
+              exit 1
+              ;;
+          esac
+          echo "Preflight verified: operation=$OPERATION target_db=ima-msn-quiz-db-staging target_worker=ima-msn-quiz-api-staging placement_hint=$D1_LOCATION wrangler=4.177.0"
 
       - name: Install dependencies & run local validation
         run: |
@@ -98,6 +108,7 @@ jobs:
           CI: "true"
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          D1_LOCATION: ${{ env.D1_LOCATION }}
           OPERATION: ${{ inputs.operation }}
         run: |
           SUMMARY_PATH="${RUNNER_TEMP}/d1-staging-summary.json"
@@ -105,12 +116,14 @@ jobs:
             node worker/scripts/provision-d1.mjs \
               --env staging \
               --operation provision-and-deploy \
+              --location "$D1_LOCATION" \
               --deploy-worker \
               --summary-file "$SUMMARY_PATH"
           else
             node worker/scripts/provision-d1.mjs \
               --env staging \
               --operation "$OPERATION" \
+              --location "$D1_LOCATION" \
               --summary-file "$SUMMARY_PATH"
           fi
 
@@ -122,6 +135,8 @@ jobs:
               const lines = [
                 `db_id=${s.databaseId || ""}`,
                 `db_created=${s.databaseCreated ? "created" : "reused"}`,
+                `requested_location=${s.requestedLocation || ""}`,
+                `placement_applied=${s.placementApplied ? "yes" : "no"}`,
                 `migration_status=${s.migrationStatus || "unknown"}`,
                 `schema_ok=${s.schemaVerification && s.schemaVerification.ok ? "passed" : "failed"}`,
                 `deploy_status=${s.deployStatus || "skipped"}`,
@@ -188,6 +203,8 @@ jobs:
           echo "- Operation: \`${{ inputs.operation }}\`" >> "$GITHUB_STEP_SUMMARY"
           echo "- Environment: \`staging\` (production untouched)" >> "$GITHUB_STEP_SUMMARY"
           echo "- Database Name: \`ima-msn-quiz-db-staging\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Requested Placement Hint: \`${{ steps.d1_run.outputs.requested_location || env.D1_LOCATION }}\` (regional Asia-Pacific hint; does not guarantee Mumbai/India residency)" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Placement Applied on Create: \`${{ steps.d1_run.outputs.placement_applied || 'no' }}\`" >> "$GITHUB_STEP_SUMMARY"
           echo "- Database UUID: \`${{ steps.d1_run.outputs.db_id || 'unavailable' }}\`" >> "$GITHUB_STEP_SUMMARY"
           echo "- Database Action: \`${{ steps.d1_run.outputs.db_created || 'n/a' }}\`" >> "$GITHUB_STEP_SUMMARY"
           echo "- Migrations: \`${{ steps.d1_run.outputs.migration_status || 'failed/skipped' }}\`" >> "$GITHUB_STEP_SUMMARY"
