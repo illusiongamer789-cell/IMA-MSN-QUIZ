@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowDown, ArrowUp, Crop, Edit3, Plus, Trash2, Users, X } from 'lucide-react';
 import { parseAndValidateFlyerUrl } from '../../../shared/flyerUrl';
@@ -16,9 +16,10 @@ import type { PhotoCrop, PublicUser, TeamGroup, TeamMemberRecord } from '../../.
 import { ApiError } from '../../lib/api';
 import {
   deleteTeamMember,
-  listTeamMembers,
+  peekCachedTeamMembers,
   reorderTeamMembers,
   saveTeamMember,
+  subscribeTeamMembers,
 } from '../../services/teamService';
 import { EmptyState } from '../common/EmptyState';
 import { PhotoFrameCropper } from '../common/PhotoFrameCropper';
@@ -65,8 +66,8 @@ function previewPhotoUrl(raw: string): { url: string | null; error: string | nul
 }
 
 export function TeamManagementPanel({ actor, onFeedback }: TeamManagementPanelProps) {
-  const [members, setMembers] = useState<TeamMemberRecord[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [members, setMembers] = useState<TeamMemberRecord[]>(() => peekCachedTeamMembers() ?? []);
+  const [loading, setLoading] = useState(() => !peekCachedTeamMembers());
   const [saving, setSaving] = useState(false);
   const [reorderingGroup, setReorderingGroup] = useState<TeamGroup | null>(null);
   const [groupFilter, setGroupFilter] = useState<'ALL' | TeamGroup>('ALL');
@@ -75,29 +76,23 @@ export function TeamManagementPanel({ actor, onFeedback }: TeamManagementPanelPr
   const [cropperOpen, setCropperOpen] = useState(false);
   const savingRef = useRef(false);
   savingRef.current = saving;
+  const onFeedbackRef = useRef(onFeedback);
+  onFeedbackRef.current = onFeedback;
   const isModalOpen = Boolean(form);
 
-  const load = useCallback(
-    async (forceRefresh = false) => {
-      setLoading(true);
-      try {
-        const list = await listTeamMembers({ forceRefresh });
+  useEffect(() => {
+    const unsubscribe = subscribeTeamMembers(
+      (list) => {
         setMembers(list);
-      } catch (err) {
-        onFeedback(
-          'error',
-          err instanceof Error ? err.message : 'Failed to load team directory.'
-        );
-      } finally {
+        setLoading(false);
+      },
+      (err) => {
+        onFeedbackRef.current('error', err.message || 'Failed to load team directory.');
         setLoading(false);
       }
-    },
-    [onFeedback]
-  );
-
-  useEffect(() => {
-    void load(false);
-  }, [load]);
+    );
+    return unsubscribe;
+  }, []);
 
   const photoPreview = form ? previewPhotoUrl(form.photoUrl) : { url: null, error: null };
 
@@ -151,7 +146,7 @@ export function TeamManagementPanel({ actor, onFeedback }: TeamManagementPanelPr
     }
     setSaving(true);
     try {
-      await saveTeamMember(
+      const saved = await saveTeamMember(
         {
           id: form.id,
           name: form.name,
@@ -166,9 +161,15 @@ export function TeamManagementPanel({ actor, onFeedback }: TeamManagementPanelPr
         actor,
         form.createdAt
       );
+      setMembers((prev) =>
+        sortTeamMembersByHierarchy(
+          prev.some((m) => m.id === saved.id)
+            ? prev.map((m) => (m.id === saved.id ? saved : m))
+            : [...prev, saved]
+        )
+      );
       onFeedback('success', form.id ? 'Team member updated.' : 'Team member added.');
       setForm(null);
-      await load(true);
     } catch (err) {
       onFeedback(
         'error',
@@ -201,8 +202,11 @@ export function TeamManagementPanel({ actor, onFeedback }: TeamManagementPanelPr
     setReorderingGroup(member.group);
 
     try {
-      const serverMembers = await reorderTeamMembers(member.group, orderedIds, actor);
-      setMembers(serverMembers);
+      const updatedGroupMembers = await reorderTeamMembers(member.group, orderedIds, actor);
+      const updatedById = new Map(updatedGroupMembers.map((m) => [m.id, m]));
+      setMembers((prev) =>
+        sortTeamMembersByHierarchy(prev.map((m) => updatedById.get(m.id) ?? m))
+      );
     } catch (err) {
       setMembers(previousMembers);
       onFeedback(
@@ -219,8 +223,8 @@ export function TeamManagementPanel({ actor, onFeedback }: TeamManagementPanelPr
   const handleDelete = async (member: TeamMemberRecord) => {
     try {
       await deleteTeamMember(member, actor);
+      setMembers((prev) => prev.filter((m) => m.id !== member.id));
       onFeedback('success', `Removed "${member.name}" from the team directory.`);
-      await load(true);
     } catch (err) {
       onFeedback(
         'error',

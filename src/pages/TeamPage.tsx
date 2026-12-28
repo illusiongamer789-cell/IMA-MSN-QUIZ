@@ -5,7 +5,7 @@ import { TEAM_COMMITTEE_LEVELS, sortTeamMembersByHierarchy } from '../../shared/
 import { getPhotoCropStyle } from '../../shared/photoCrop';
 import type { TeamGroup, TeamMemberRecord } from '../../shared/types';
 import type { AppRoute } from '../hooks/useRouter';
-import { listTeamMembers } from '../services/teamService';
+import { peekCachedTeamMembers, subscribeTeamMembers } from '../services/teamService';
 import { EmptyState } from '../components/common/EmptyState';
 
 interface TeamPageProps {
@@ -121,25 +121,23 @@ function TeamMemberCard({ member, index }: { member: TeamMemberRecord; index: nu
 }
 
 export function TeamPage({ onNavigate }: TeamPageProps) {
-  const [members, setMembers] = useState<TeamMemberRecord[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [members, setMembers] = useState<TeamMemberRecord[]>(() => peekCachedTeamMembers() ?? []);
+  const [loading, setLoading] = useState(() => !peekCachedTeamMembers());
   const [error, setError] = useState<string | null>(null);
 
-  const loadTeam = async (forceRefresh = false) => {
-    setLoading(true);
-    setError(null);
-    try {
-      const data = await listTeamMembers({ forceRefresh });
-      setMembers(data);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to load the team directory right now.');
-    } finally {
-      setLoading(false);
-    }
-  };
-
   useEffect(() => {
-    void loadTeam(false);
+    const unsubscribe = subscribeTeamMembers(
+      (data) => {
+        setMembers(data);
+        setError(null);
+        setLoading(false);
+      },
+      (err) => {
+        setError(err.message || 'Unable to load the team directory right now.');
+        setLoading(false);
+      }
+    );
+    return unsubscribe;
   }, []);
 
   const committeeSections = TEAM_COMMITTEE_LEVELS.map((level) => {

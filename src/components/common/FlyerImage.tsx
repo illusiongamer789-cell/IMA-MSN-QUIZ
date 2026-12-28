@@ -55,14 +55,14 @@ export function FlyerImage({ flyer, title, category, className = 'aspect-[16/9]'
         </div>
         <div>
           <p className="font-display text-xl font-semibold leading-snug text-[#111B20] dark:text-[#E8E8DE] line-clamp-2">
-            {title || 'Examination Event'}
+            {title || 'Official Event'}
           </p>
           <p className="mt-1.5 text-xs text-[#5A6870] dark:text-[#93A0A6]">
             {flyer?.originalUrl
               ? stage === 'placeholder'
                 ? 'External flyer link unavailable — verify sharing permissions.'
                 : 'Loading event flyer...'
-              : 'Official National Council Quiz Event'}
+              : 'Official National Council Event'}
           </p>
         </div>
       </div>

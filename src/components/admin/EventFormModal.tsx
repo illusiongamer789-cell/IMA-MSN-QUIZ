@@ -1,15 +1,26 @@
-import React, { useMemo, useState } from 'react';
-import { AlertTriangle, Crop, Trash2, X } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { AlertTriangle, Crop, Lock, Trash2, X } from 'lucide-react';
+import {
+  EVENT_TYPE_OPTIONS,
+  getEffectiveEventType,
+  isUserEligibleForEventLevel,
+  MEDICAL_SUBJECTS,
+} from '../../../shared/events';
 import { parseAndValidateFlyerUrl } from '../../../shared/flyerUrl';
 import { SECURITY_MODE_PRESETS } from '../../../shared/integrity';
 import { normalizePhotoCrop } from '../../../shared/photoCrop';
 import type {
+  EventCoordinatorAssignment,
+  EventCoordinatorRole,
+  EventType,
   ExaminationSecurityMode,
   PhotoCrop,
   PublicUser,
   QuizEvent,
   QuizStatus,
+  WebinarPlatform,
 } from '../../../shared/types';
+import { listEventCoordinatorCandidates } from '../../services/eventService';
 import { FlyerImage } from '../common/FlyerImage';
 import { PhotoFrameCropper } from '../common/PhotoFrameCropper';
 
@@ -20,12 +31,86 @@ interface EventFormModalProps {
   onSave: (payload: Record<string, unknown>, existingId?: string) => Promise<void>;
 }
 
+function UserMultiPicker({
+  label,
+  hint,
+  candidates,
+  selectedIds,
+  onToggle,
+}: {
+  label: string;
+  hint?: string;
+  candidates: PublicUser[];
+  selectedIds: string[];
+  onToggle: (id: string) => void;
+}) {
+  const [search, setSearch] = useState('');
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return candidates;
+    return candidates.filter(
+      (u) =>
+        u.fullName.toLowerCase().includes(q) ||
+        u.email.toLowerCase().includes(q) ||
+        (u.state ?? '').toLowerCase().includes(q) ||
+        (u.college ?? '').toLowerCase().includes(q)
+    );
+  }, [candidates, search]);
+
+  return (
+    <div>
+      <div className="flex items-baseline justify-between gap-2">
+        <p className="text-xs font-semibold text-[#5A6870] dark:text-[#A6B1B6]">{label}</p>
+        <span className="font-mono text-[11px] text-[#0F766E] dark:text-[#66D6CB]">
+          {selectedIds.length} selected
+        </span>
+      </div>
+      {hint && <p className="mt-0.5 text-[11px] text-[#5A6870] dark:text-[#93A0A6]">{hint}</p>}
+      {candidates.length > 6 && (
+        <input
+          type="search"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          placeholder="Filter by name, state, or college..."
+          className="mt-1.5 w-full min-h-[34px] rounded-sm border border-[#111B20]/15 dark:border-[#75838A]/30 bg-white dark:bg-[#172329] px-2.5 text-xs text-[#111B20] dark:text-[#E8E8DE]"
+        />
+      )}
+      {filtered.length === 0 ? (
+        <p className="mt-1.5 rounded-sm border border-dashed border-[#111B20]/20 dark:border-[#75838A]/30 px-3 py-2 text-xs text-[#5A6870] dark:text-[#93A0A6]">
+          No matching members for the selected event level.
+        </p>
+      ) : (
+        <div className="mt-1.5 max-h-36 overflow-y-auto space-y-1 rounded-sm border border-[#111B20]/15 dark:border-[#75838A]/30 bg-[#F4F5EF] dark:bg-[#111B20] p-2">
+          {filtered.map((user) => (
+            <label
+              key={user.id}
+              className="flex items-center gap-2 text-xs text-[#111B20] dark:text-[#E8E8DE] cursor-pointer py-1 px-1 hover:bg-white/70 dark:hover:bg-[#172329]/70 rounded-sm"
+            >
+              <input
+                type="checkbox"
+                checked={selectedIds.includes(user.id)}
+                onChange={() => onToggle(user.id)}
+                className="h-4 w-4 accent-[#B9D96B]"
+              />
+              <span className="font-medium truncate">{user.fullName}</span>
+              <span className="text-[11px] text-[#5A6870] dark:text-[#93A0A6] truncate">
+                {user.state || user.college || user.role}
+              </span>
+            </label>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function EventFormModal({
   initialQuiz,
   quizMasters,
   onClose,
   onSave,
 }: EventFormModalProps) {
+  const [eventType, setEventType] = useState<EventType>(() => getEffectiveEventType(initialQuiz));
   const [title, setTitle] = useState(initialQuiz?.title ?? '');
   const [shortDescription, setShortDescription] = useState(initialQuiz?.shortDescription ?? '');
   const [detailedDescription, setDetailedDescription] = useState(
@@ -34,10 +119,14 @@ export function EventFormModal({
   const [organizingCommittee, setOrganizingCommittee] = useState(
     initialQuiz?.organizingCommittee ?? 'IMA MSN National Council 2026'
   );
-  const [category, setCategory] = useState(initialQuiz?.category ?? 'Clinical Medicine');
+  const [category, setCategory] = useState(
+    initialQuiz?.category ?? MEDICAL_SUBJECTS[0]
+  );
   const [competitionScope, setCompetitionScope] = useState<QuizEvent['competitionScope']>(
     initialQuiz?.competitionScope ?? 'NATIONAL_COUNCIL'
   );
+  const [stateScope, setStateScope] = useState(initialQuiz?.stateScope ?? '');
+  const [collegeScope, setCollegeScope] = useState(initialQuiz?.collegeScope ?? '');
   const [eligibilityCriteria, setEligibilityCriteria] = useState(
     initialQuiz?.eligibilityCriteria ?? 'Undergraduate MBBS students from NMC-recognized colleges'
   );
@@ -59,6 +148,9 @@ export function EventFormModal({
   const [registrationOpen, setRegistrationOpen] = useState(
     initialQuiz?.registrationOpen ?? true
   );
+  const [waitlistEnabled, setWaitlistEnabled] = useState(
+    initialQuiz?.waitlistEnabled ?? false
+  );
   const [quizStartsAt, setQuizStartsAt] = useState(initialQuiz?.quizStartsAt ?? '');
   const [durationMinutes, setDurationMinutes] = useState(
     String(initialQuiz?.durationMinutes ?? 30)
@@ -71,11 +163,11 @@ export function EventFormModal({
   const [contactPhone, setContactPhone] = useState(initialQuiz?.contactPhone ?? '');
   const [instructions, setInstructions] = useState(
     initialQuiz?.instructions ??
-      'Ensure a stable internet connection. Maintain fullscreen throughout the examination and avoid switching tabs or windows.'
+      'Ensure a stable internet connection. Follow all official event guidelines.'
   );
   const [termsAndConditions, setTermsAndConditions] = useState(
     initialQuiz?.termsAndConditions ??
-      'All examination scores are finalized by the IMA MSN National Council 2026 organizing committee after integrity review.'
+      'All event decisions are finalized by the IMA MSN National Council 2026 organizing committee.'
   );
   const [flyerUrl, setFlyerUrl] = useState(initialQuiz?.flyer?.originalUrl ?? '');
   const [flyerCrop, setFlyerCrop] = useState<PhotoCrop | undefined>(() =>
@@ -86,9 +178,67 @@ export function EventFormModal({
   const [securityMode, setSecurityMode] = useState<ExaminationSecurityMode>(
     initialQuiz?.config.securityMode ?? initialQuiz?.config.integrityPolicy.securityMode ?? 'ENHANCED'
   );
+
+  // Quiz assignments
   const [assignedQuizMasterIds, setAssignedQuizMasterIds] = useState<string[]>(
     initialQuiz?.assignedQuizMasterIds ?? []
   );
+  const [quizCoordinatorIds, setQuizCoordinatorIds] = useState<string[]>(
+    initialQuiz?.quizCoordinatorIds ?? []
+  );
+
+  // Webinar configuration
+  const [webinarPlatform, setWebinarPlatform] = useState<WebinarPlatform>(
+    initialQuiz?.webinarConfig?.platform ?? 'ZOOM'
+  );
+  const [webinarDate, setWebinarDate] = useState(initialQuiz?.webinarConfig?.date ?? '');
+  const [webinarStartTime, setWebinarStartTime] = useState(
+    initialQuiz?.webinarConfig?.startTime ?? ''
+  );
+  const [webinarEndTime, setWebinarEndTime] = useState(initialQuiz?.webinarConfig?.endTime ?? '');
+  const [webinarJoinUrl, setWebinarJoinUrl] = useState('');
+  const [webinarHostIds, setWebinarHostIds] = useState<string[]>(
+    initialQuiz?.webinarConfig?.hostIds ?? []
+  );
+  const [webinarSpeakerIds, setWebinarSpeakerIds] = useState<string[]>(
+    initialQuiz?.webinarConfig?.speakerIds ?? []
+  );
+  const [webinarCoordinatorIds, setWebinarCoordinatorIds] = useState<string[]>(
+    initialQuiz?.webinarConfig?.coordinatorIds ?? []
+  );
+
+  // Offline event configuration
+  const [offlineDate, setOfflineDate] = useState(initialQuiz?.offlineConfig?.date ?? '');
+  const [offlineStartTime, setOfflineStartTime] = useState(
+    initialQuiz?.offlineConfig?.startTime ?? ''
+  );
+  const [offlineEndTime, setOfflineEndTime] = useState(initialQuiz?.offlineConfig?.endTime ?? '');
+  const [venueName, setVenueName] = useState(initialQuiz?.offlineConfig?.venueName ?? '');
+  const [venueAddress, setVenueAddress] = useState(initialQuiz?.offlineConfig?.venueAddress ?? '');
+  const [venueCity, setVenueCity] = useState(initialQuiz?.offlineConfig?.city ?? '');
+  const [venueState, setVenueState] = useState(initialQuiz?.offlineConfig?.state ?? '');
+  const [participationFee, setParticipationFee] = useState(
+    initialQuiz?.offlineConfig?.participationFee ?? ''
+  );
+  const [offlineCoordinatorIds, setOfflineCoordinatorIds] = useState<string[]>(
+    initialQuiz?.offlineConfig?.coordinatorIds ?? []
+  );
+
+  // All org candidates for level-filtered pickers
+  const [allUsers, setAllUsers] = useState<PublicUser[]>(quizMasters);
+  useEffect(() => {
+    let active = true;
+    listEventCoordinatorCandidates()
+      .then((users) => {
+        if (active && users.length > 0) setAllUsers(users);
+      })
+      .catch(() => {
+        // Fallback to quizMasters already provided
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -109,10 +259,77 @@ export function EventFormModal({
     };
   }, [parsedFlyer, flyerCrop]);
 
-  const toggleQuizMaster = (id: string) => {
-    setAssignedQuizMasterIds((prev) =>
-      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+  const levelCandidates = useMemo(
+    () =>
+      allUsers.filter((u) =>
+        isUserEligibleForEventLevel(u, competitionScope, stateScope, collegeScope)
+      ),
+    [allUsers, competitionScope, stateScope, collegeScope]
+  );
+
+  const levelQuizMasters = useMemo(() => {
+    const filtered = quizMasters.filter((u) =>
+      isUserEligibleForEventLevel(u, competitionScope, stateScope, collegeScope)
     );
+    return filtered.length > 0 ? filtered : quizMasters;
+  }, [quizMasters, competitionScope, stateScope, collegeScope]);
+
+  const toggleId = (setter: React.Dispatch<React.SetStateAction<string[]>>, id: string) => {
+    setter((prev) => (prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]));
+  };
+
+  // Preserve any legacy category when editing an older quiz
+  const subjectOptions = useMemo(() => {
+    const list: string[] = [...MEDICAL_SUBJECTS];
+    if (category && !list.includes(category)) {
+      list.unshift(category);
+    }
+    return list;
+  }, [category]);
+
+  const buildCoordinatorDirectory = (): EventCoordinatorAssignment[] => {
+    const userById = new Map<string, PublicUser>();
+    for (const u of [...allUsers, ...quizMasters]) userById.set(u.id, u);
+
+    const out: EventCoordinatorAssignment[] = [];
+    const pushRole = (ids: string[], role: EventCoordinatorRole, defaultDesignation: string) => {
+      for (const id of ids) {
+        const u = userById.get(id);
+        const existingDir = initialQuiz?.coordinatorDirectory?.find(
+          (d) => d.userId === id && d.role === role
+        );
+        const name = u?.fullName ?? existingDir?.name;
+        if (!name) continue;
+        out.push({
+          userId: id,
+          name,
+          role,
+          designation:
+            existingDir?.designation ||
+            (u?.role === 'ADMIN'
+              ? u.adminStateScope
+                ? `${u.adminStateScope} Admin`
+                : 'National Council Admin'
+              : u?.role === 'QUIZ_MASTER'
+                ? 'Quiz Master'
+                : defaultDesignation),
+          ...(u?.state ? { state: u.state } : existingDir?.state ? { state: existingDir.state } : {}),
+          ...(u?.college ? { college: u.college } : existingDir?.college ? { college: existingDir.college } : {}),
+        });
+      }
+    };
+
+    if (eventType === 'QUIZ') {
+      pushRole(assignedQuizMasterIds, 'QUIZ_MASTER', 'Quiz Master');
+      pushRole(quizCoordinatorIds, 'QUIZ_COORDINATOR', 'Quiz Coordinator');
+    } else if (eventType === 'WEBINAR') {
+      pushRole(webinarHostIds, 'WEBINAR_HOST', 'Webinar Host');
+      pushRole(webinarSpeakerIds, 'WEBINAR_SPEAKER', 'Speaker');
+      pushRole(webinarCoordinatorIds, 'WEBINAR_COORDINATOR', 'Webinar Coordinator');
+    } else {
+      pushRole(offlineCoordinatorIds, 'OFFLINE_COORDINATOR', 'Event Coordinator');
+    }
+    return out;
   };
 
   const handleSubmit = async (e: React.FormEvent, overrideStatus?: QuizStatus) => {
@@ -127,17 +344,46 @@ export function EventFormModal({
       setError(parsedFlyer.error ?? 'Invalid flyer URL.');
       return;
     }
+    if (eventType === 'WEBINAR' && webinarJoinUrl.trim()) {
+      try {
+        const parsed = new URL(webinarJoinUrl.trim());
+        if (parsed.protocol !== 'https:') {
+          setError('Webinar joining URL must use HTTPS.');
+          return;
+        }
+      } catch {
+        setError('Please enter a valid HTTPS webinar joining URL.');
+        return;
+      }
+    }
+    if (eventType === 'OFFLINE') {
+      if (!venueName.trim() || !venueCity.trim() || !venueState.trim()) {
+        setError('Venue name, city, and state are required for Offline Events.');
+        return;
+      }
+    }
+
+    // Derive quizStartsAt for unified sorting when Webinar or Offline uses date/time fields
+    const effectiveStartsAt =
+      eventType === 'WEBINAR' && webinarDate
+        ? `${webinarDate}T${webinarStartTime || '09:00'}`
+        : eventType === 'OFFLINE' && offlineDate
+          ? `${offlineDate}T${offlineStartTime || '09:00'}`
+          : quizStartsAt;
 
     setSaving(true);
     try {
       await onSave(
         {
+          eventType,
           title,
           shortDescription,
           detailedDescription,
           organizingCommittee,
           category,
           competitionScope,
+          stateScope: competitionScope === 'STATE_LEVEL' ? stateScope.trim() : '',
+          collegeScope: competitionScope === 'INTERCOLLEGE' ? collegeScope.trim() : '',
           eligibilityCriteria,
           targetAudience,
           collegeRestrictions,
@@ -145,7 +391,8 @@ export function EventFormModal({
           registrationOpensAt,
           registrationClosesAt,
           registrationOpen,
-          quizStartsAt,
+          waitlistEnabled,
+          quizStartsAt: effectiveStartsAt,
           durationMinutes: Number(durationMinutes) || 30,
           participantCapacity: Number(participantCapacity) || 500,
           contactName,
@@ -158,7 +405,38 @@ export function EventFormModal({
           removeFlyer: !flyerUrl.trim(),
           status: overrideStatus ?? status,
           securityMode,
-          assignedQuizMasterIds,
+          assignedQuizMasterIds: eventType === 'QUIZ' ? assignedQuizMasterIds : [],
+          quizCoordinatorIds: eventType === 'QUIZ' ? quizCoordinatorIds : [],
+          coordinatorDirectory: buildCoordinatorDirectory(),
+          ...(eventType === 'WEBINAR'
+            ? {
+                webinarConfig: {
+                  platform: webinarPlatform,
+                  date: webinarDate,
+                  startTime: webinarStartTime,
+                  endTime: webinarEndTime,
+                  hostIds: webinarHostIds,
+                  speakerIds: webinarSpeakerIds,
+                  coordinatorIds: webinarCoordinatorIds,
+                },
+                webinarJoinUrl: webinarJoinUrl.trim() || undefined,
+              }
+            : {}),
+          ...(eventType === 'OFFLINE'
+            ? {
+                offlineConfig: {
+                  date: offlineDate,
+                  startTime: offlineStartTime,
+                  endTime: offlineEndTime,
+                  venueName: venueName.trim(),
+                  venueAddress: venueAddress.trim(),
+                  city: venueCity.trim(),
+                  state: venueState.trim(),
+                  participationFee: participationFee.trim(),
+                  coordinatorIds: offlineCoordinatorIds,
+                },
+              }
+            : {}),
         },
         initialQuiz?.id
       );
@@ -170,8 +448,7 @@ export function EventFormModal({
     }
   };
 
-  const labelClass =
-    'block text-xs font-semibold text-[#5A6870] dark:text-[#A6B1B6]';
+  const labelClass = 'block text-xs font-semibold text-[#5A6870] dark:text-[#A6B1B6]';
   const inputClass =
     'mt-1 w-full min-h-[42px] rounded-sm border border-[#111B20]/20 dark:border-[#75838A]/35 bg-[#F4F5EF] dark:bg-[#111B20] px-3 text-sm text-[#111B20] dark:text-[#E8E8DE] placeholder:text-[#5A6870] dark:placeholder:text-[#93A0A6] focus:border-[#0F766E] dark:focus:border-[#66D6CB] focus:outline-none';
   const textareaClass =
@@ -186,11 +463,8 @@ export function EventFormModal({
     >
       <div className="my-8 flex max-h-[90vh] w-full max-w-4xl flex-col rounded-sm border border-[#111B20]/20 dark:border-[#75838A]/40 bg-white dark:bg-[#172329] shadow-2xl">
         <div className="flex items-center justify-between border-b border-[#111B20]/15 dark:border-[#75838A]/30 bg-[#EAECE4] dark:bg-[#0C1317] px-6 py-4">
-          <h2
-            id="event-modal-title"
-            className="type-card-title text-[#111B20] dark:text-[#E8E8DE]"
-          >
-            {initialQuiz ? 'Edit quiz event' : 'Create quiz event'}
+          <h2 id="event-modal-title" className="type-card-title text-[#111B20] dark:text-[#E8E8DE]">
+            {initialQuiz ? 'Edit Event' : 'Create Event'}
           </h2>
           <button
             type="button"
@@ -212,8 +486,44 @@ export function EventFormModal({
             </div>
           )}
 
-          {/* Core Details */}
+          {/* Core Common Fields */}
           <section className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div>
+              <label htmlFor="ev-type" className={labelClass}>
+                Event Type *
+              </label>
+              <select
+                id="ev-type"
+                value={eventType}
+                onChange={(e) => setEventType(e.target.value as EventType)}
+                className={`${inputClass} font-semibold`}
+              >
+                {EVENT_TYPE_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label htmlFor="ev-category" className={labelClass}>
+                Subject / Event Category *
+              </label>
+              <select
+                id="ev-category"
+                value={category}
+                onChange={(e) => setCategory(e.target.value)}
+                className={inputClass}
+              >
+                {subjectOptions.map((subj) => (
+                  <option key={subj} value={subj}>
+                    {subj}
+                  </option>
+                ))}
+              </select>
+            </div>
+
             <div className="sm:col-span-2">
               <label htmlFor="ev-title" className={labelClass}>
                 Event Title *
@@ -224,7 +534,13 @@ export function EventFormModal({
                 required
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
-                placeholder="e.g., IMA MSN National Council 2026 — Clinical Quiz Prelims"
+                placeholder={
+                  eventType === 'WEBINAR'
+                    ? 'e.g., IMA MSN National Webinar — Clinical ECG Interpretation'
+                    : eventType === 'OFFLINE'
+                      ? 'e.g., IMA MSN Annual Medical Workshop 2026'
+                      : 'e.g., IMA MSN National Council 2026 — Clinical Quiz Prelims'
+                }
                 className={inputClass}
               />
             </div>
@@ -242,37 +558,55 @@ export function EventFormModal({
               />
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label htmlFor="ev-category" className={labelClass}>
-                  Category
+            <div>
+              <label htmlFor="ev-scope" className={labelClass}>
+                Event Level
+              </label>
+              <select
+                id="ev-scope"
+                value={competitionScope}
+                onChange={(e) =>
+                  setCompetitionScope(e.target.value as QuizEvent['competitionScope'])
+                }
+                className={inputClass}
+              >
+                <option value="NATIONAL_COUNCIL">National Council</option>
+                <option value="STATE_LEVEL">State Level</option>
+                <option value="INTERCOLLEGE">College / Institution Level</option>
+              </select>
+            </div>
+
+            {competitionScope === 'STATE_LEVEL' && (
+              <div className="sm:col-span-2">
+                <label htmlFor="ev-state-scope" className={labelClass}>
+                  State Council Scope (filters eligible coordinators)
                 </label>
                 <input
-                  id="ev-category"
+                  id="ev-state-scope"
                   type="text"
-                  value={category}
-                  onChange={(e) => setCategory(e.target.value)}
+                  value={stateScope}
+                  onChange={(e) => setStateScope(e.target.value)}
+                  placeholder="e.g., Gujarat, Maharashtra, Karnataka"
                   className={inputClass}
                 />
               </div>
-              <div>
-                <label htmlFor="ev-scope" className={labelClass}>
-                  Competition Level
+            )}
+
+            {competitionScope === 'INTERCOLLEGE' && (
+              <div className="sm:col-span-2">
+                <label htmlFor="ev-college-scope" className={labelClass}>
+                  Institution / College Scope (filters eligible coordinators)
                 </label>
-                <select
-                  id="ev-scope"
-                  value={competitionScope}
-                  onChange={(e) =>
-                    setCompetitionScope(e.target.value as QuizEvent['competitionScope'])
-                  }
+                <input
+                  id="ev-college-scope"
+                  type="text"
+                  value={collegeScope}
+                  onChange={(e) => setCollegeScope(e.target.value)}
+                  placeholder="e.g., AIIMS New Delhi"
                   className={inputClass}
-                >
-                  <option value="NATIONAL_COUNCIL">National Council</option>
-                  <option value="STATE_LEVEL">State Level</option>
-                  <option value="INTERCOLLEGE">Intercollege</option>
-                </select>
+                />
               </div>
-            </div>
+            )}
 
             <div className="sm:col-span-2">
               <label htmlFor="ev-short" className={labelClass}>
@@ -302,6 +636,339 @@ export function EventFormModal({
             </div>
           </section>
 
+          {/* Dynamic Event-Type Configuration Panel */}
+          {eventType === 'QUIZ' && (
+            <section className="rounded-sm border border-[#0F766E]/30 bg-[#0F766E]/5 dark:bg-[#0F766E]/10 p-4 space-y-4">
+              <h3 className="type-sub-title text-[#111B20] dark:text-[#E8E8DE]">
+                Quiz Configuration
+              </h3>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                <div>
+                  <label htmlFor="ev-quiz-start" className={labelClass}>
+                    Quiz Date &amp; Start Time
+                  </label>
+                  <input
+                    id="ev-quiz-start"
+                    type="datetime-local"
+                    value={quizStartsAt}
+                    onChange={(e) => setQuizStartsAt(e.target.value)}
+                    className={inputClass}
+                  />
+                </div>
+                <div>
+                  <label htmlFor="ev-duration" className={labelClass}>
+                    Duration (minutes)
+                  </label>
+                  <input
+                    id="ev-duration"
+                    type="number"
+                    min={1}
+                    max={360}
+                    value={durationMinutes}
+                    onChange={(e) => setDurationMinutes(e.target.value)}
+                    className={`${inputClass} font-mono`}
+                  />
+                </div>
+                <div>
+                  <p className={labelClass}>Exam Integrity</p>
+                  <p className="mt-2 text-[11px] leading-relaxed text-[#3E4D54] dark:text-[#A6B1B6]">
+                    Quiz registrations require the official Examination Integrity &amp; Fair-Play
+                    consent workflow.
+                  </p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <UserMultiPicker
+                  label="Assign Quiz Master(s)"
+                  candidates={levelQuizMasters}
+                  selectedIds={assignedQuizMasterIds}
+                  onToggle={(id) => toggleId(setAssignedQuizMasterIds, id)}
+                />
+                <UserMultiPicker
+                  label="Assign Quiz Coordinator(s)"
+                  hint="Level-filtered organizational coordinators"
+                  candidates={levelCandidates}
+                  selectedIds={quizCoordinatorIds}
+                  onToggle={(id) => toggleId(setQuizCoordinatorIds, id)}
+                />
+              </div>
+
+              <div>
+                <p className={labelClass}>Examination security mode</p>
+                <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-3">
+                  {(['STANDARD', 'ENHANCED', 'STRICT'] as ExaminationSecurityMode[]).map((modeKey) => {
+                    const preset = SECURITY_MODE_PRESETS[modeKey];
+                    const selected = securityMode === modeKey;
+                    return (
+                      <button
+                        key={modeKey}
+                        type="button"
+                        onClick={() => setSecurityMode(modeKey)}
+                        className={`rounded-sm border px-3 py-2 text-left transition-colors ${
+                          selected
+                            ? 'border-[#3F6212] dark:border-[#B9D96B] bg-[#B9D96B]/20 dark:bg-[#B9D96B]/10 text-[#111B20] dark:text-[#E8E8DE]'
+                            : 'border-[#111B20]/15 dark:border-[#75838A]/35 bg-white dark:bg-[#111B20] text-[#3E4D54] dark:text-[#A6B1B6]'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-semibold text-[#111B20] dark:text-[#E8E8DE]">
+                            {preset.label}
+                          </span>
+                          {selected && (
+                            <span className="text-[10px] font-semibold text-[#3F6212] dark:text-[#B9D96B]">
+                              Active
+                            </span>
+                          )}
+                        </div>
+                        <p className="mt-0.5 text-[11px] leading-snug">{preset.description}</p>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </section>
+          )}
+
+          {eventType === 'WEBINAR' && (
+            <section className="rounded-sm border border-sky-600/30 bg-sky-50/70 dark:bg-sky-950/20 p-4 space-y-4">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="type-sub-title text-[#111B20] dark:text-[#E8E8DE]">
+                  Webinar Configuration
+                </h3>
+                <span className="inline-flex items-center gap-1 text-[11px] font-medium text-sky-800 dark:text-sky-300">
+                  <Lock className="h-3 w-3" aria-hidden="true" />
+                  Joining link is protected
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                <div>
+                  <label htmlFor="ev-web-platform" className={labelClass}>
+                    Webinar Platform
+                  </label>
+                  <select
+                    id="ev-web-platform"
+                    value={webinarPlatform}
+                    onChange={(e) => setWebinarPlatform(e.target.value as WebinarPlatform)}
+                    className={inputClass}
+                  >
+                    <option value="ZOOM">Zoom</option>
+                    <option value="YOUTUBE_LIVE">YouTube Live</option>
+                    <option value="OTHER">Other Platform</option>
+                  </select>
+                </div>
+                <div>
+                  <label htmlFor="ev-web-date" className={labelClass}>
+                    Webinar Date
+                  </label>
+                  <input
+                    id="ev-web-date"
+                    type="date"
+                    value={webinarDate}
+                    onChange={(e) => setWebinarDate(e.target.value)}
+                    className={inputClass}
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label htmlFor="ev-web-start" className={labelClass}>
+                      Start Time
+                    </label>
+                    <input
+                      id="ev-web-start"
+                      type="time"
+                      value={webinarStartTime}
+                      onChange={(e) => setWebinarStartTime(e.target.value)}
+                      className={inputClass}
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="ev-web-end" className={labelClass}>
+                      End Time
+                    </label>
+                    <input
+                      id="ev-web-end"
+                      type="time"
+                      value={webinarEndTime}
+                      onChange={(e) => setWebinarEndTime(e.target.value)}
+                      className={inputClass}
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div>
+                <label htmlFor="ev-web-url" className={labelClass}>
+                  Meeting / Webinar Joining URL (HTTPS — visible only to confirmed participants)
+                </label>
+                <input
+                  id="ev-web-url"
+                  type="url"
+                  value={webinarJoinUrl}
+                  onChange={(e) => setWebinarJoinUrl(e.target.value)}
+                  placeholder={
+                    initialQuiz?.webinarConfig?.hasProtectedJoinUrl
+                      ? 'Leave blank to keep existing protected link, or paste a new HTTPS URL'
+                      : 'https://zoom.us/j/... or https://youtube.com/live/...'
+                  }
+                  className={`${inputClass} font-mono text-xs`}
+                />
+                {webinarPlatform === 'YOUTUBE_LIVE' && (
+                  <p className="mt-1 text-[11px] text-amber-800 dark:text-amber-300">
+                    Note: YouTube Live does not supply automated per-participant attendance logs. Use
+                    manual attendance marking or verified CSV import after the session.
+                  </p>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                <UserMultiPicker
+                  label="Webinar Host(s)"
+                  candidates={levelCandidates}
+                  selectedIds={webinarHostIds}
+                  onToggle={(id) => toggleId(setWebinarHostIds, id)}
+                />
+                <UserMultiPicker
+                  label="Speaker(s)"
+                  candidates={levelCandidates}
+                  selectedIds={webinarSpeakerIds}
+                  onToggle={(id) => toggleId(setWebinarSpeakerIds, id)}
+                />
+                <UserMultiPicker
+                  label="Webinar Coordinator(s)"
+                  candidates={levelCandidates}
+                  selectedIds={webinarCoordinatorIds}
+                  onToggle={(id) => toggleId(setWebinarCoordinatorIds, id)}
+                />
+              </div>
+            </section>
+          )}
+
+          {eventType === 'OFFLINE' && (
+            <section className="rounded-sm border border-amber-600/30 bg-amber-50/70 dark:bg-amber-950/20 p-4 space-y-4">
+              <h3 className="type-sub-title text-[#111B20] dark:text-[#E8E8DE]">
+                Offline Event Configuration
+              </h3>
+
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                <div>
+                  <label htmlFor="ev-off-date" className={labelClass}>
+                    Event Date
+                  </label>
+                  <input
+                    id="ev-off-date"
+                    type="date"
+                    value={offlineDate}
+                    onChange={(e) => setOfflineDate(e.target.value)}
+                    className={inputClass}
+                  />
+                </div>
+                <div>
+                  <label htmlFor="ev-off-start" className={labelClass}>
+                    Start Time
+                  </label>
+                  <input
+                    id="ev-off-start"
+                    type="time"
+                    value={offlineStartTime}
+                    onChange={(e) => setOfflineStartTime(e.target.value)}
+                    className={inputClass}
+                  />
+                </div>
+                <div>
+                  <label htmlFor="ev-off-end" className={labelClass}>
+                    End Time
+                  </label>
+                  <input
+                    id="ev-off-end"
+                    type="time"
+                    value={offlineEndTime}
+                    onChange={(e) => setOfflineEndTime(e.target.value)}
+                    className={inputClass}
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div>
+                  <label htmlFor="ev-venue-name" className={labelClass}>
+                    Venue Name *
+                  </label>
+                  <input
+                    id="ev-venue-name"
+                    type="text"
+                    required={eventType === 'OFFLINE'}
+                    value={venueName}
+                    onChange={(e) => setVenueName(e.target.value)}
+                    placeholder="e.g., IMA House Auditorium"
+                    className={inputClass}
+                  />
+                </div>
+                <div>
+                  <label htmlFor="ev-fee" className={labelClass}>
+                    Participation Fee (optional)
+                  </label>
+                  <input
+                    id="ev-fee"
+                    type="text"
+                    value={participationFee}
+                    onChange={(e) => setParticipationFee(e.target.value)}
+                    placeholder="e.g., Free or INR 250"
+                    className={inputClass}
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label htmlFor="ev-venue-address" className={labelClass}>
+                    Complete Venue Address
+                  </label>
+                  <textarea
+                    id="ev-venue-address"
+                    rows={2}
+                    value={venueAddress}
+                    onChange={(e) => setVenueAddress(e.target.value)}
+                    placeholder="Street, campus, landmark, PIN code"
+                    className={textareaClass}
+                  />
+                </div>
+                <div>
+                  <label htmlFor="ev-venue-city" className={labelClass}>
+                    City *
+                  </label>
+                  <input
+                    id="ev-venue-city"
+                    type="text"
+                    required={eventType === 'OFFLINE'}
+                    value={venueCity}
+                    onChange={(e) => setVenueCity(e.target.value)}
+                    className={inputClass}
+                  />
+                </div>
+                <div>
+                  <label htmlFor="ev-venue-state" className={labelClass}>
+                    State *
+                  </label>
+                  <input
+                    id="ev-venue-state"
+                    type="text"
+                    required={eventType === 'OFFLINE'}
+                    value={venueState}
+                    onChange={(e) => setVenueState(e.target.value)}
+                    className={inputClass}
+                  />
+                </div>
+              </div>
+
+              <UserMultiPicker
+                label="Offline Event Coordinator(s)"
+                hint="Level-filtered organizational coordinators"
+                candidates={levelCandidates}
+                selectedIds={offlineCoordinatorIds}
+                onToggle={(id) => toggleId(setOfflineCoordinatorIds, id)}
+              />
+            </section>
+          )}
+
           {/* Dynamic Flyer Management */}
           <section className="rounded-sm border border-[#111B20]/15 dark:border-[#75838A]/30 bg-[#F4F5EF] dark:bg-[#111B20] p-4 space-y-4">
             <div className="flex items-start justify-between gap-3">
@@ -310,8 +977,7 @@ export function EventFormModal({
                   Dynamic event flyer (External HTTPS or Google Drive link)
                 </h3>
                 <p className="mt-0.5 text-xs leading-relaxed text-[#5A6870] dark:text-[#93A0A6]">
-                  Flyers remain externally hosted — never uploaded to Firebase Storage. Paste either
-                  a publicly shared Google Drive URL or a direct HTTPS image URL.
+                  Paste a publicly shared Google Drive URL or direct HTTPS image URL.
                 </p>
               </div>
               {flyerUrl && (
@@ -321,7 +987,7 @@ export function EventFormModal({
                     setFlyerUrl('');
                     setFlyerCrop(undefined);
                   }}
-                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-sm border border-rose-500/35 bg-white dark:bg-[#172329] px-3 text-xs font-semibold text-rose-700 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/35"
+                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-sm border border-rose-500/35 bg-white dark:bg-[#172329] px-3 text-xs font-semibold text-rose-700 dark:text-rose-400 hover:bg-rose-50"
                 >
                   <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                   Remove flyer
@@ -329,28 +995,25 @@ export function EventFormModal({
               )}
             </div>
 
-            <div>
-              <label htmlFor="ev-flyer" className={labelClass}>
-                Flyer URL
-              </label>
-              <input
-                id="ev-flyer"
-                type="url"
-                value={flyerUrl}
-                onChange={(e) => {
-                  const nextUrl = e.target.value;
-                  if (nextUrl.trim() !== flyerUrl.trim()) {
-                    setFlyerCrop(undefined);
-                  }
-                  setFlyerUrl(nextUrl);
-                }}
-                placeholder="https://drive.google.com/file/d/<FILE_ID>/view?usp=sharing or https://.../flyer.jpg"
-                className="mt-1 w-full min-h-[42px] rounded-sm border border-[#111B20]/20 dark:border-[#75838A]/35 bg-white dark:bg-[#172329] px-3 font-mono text-xs text-[#111B20] dark:text-[#E8E8DE] placeholder:text-[#5A6870] dark:placeholder:text-[#93A0A6] focus:border-[#0F766E] dark:focus:border-[#66D6CB] focus:outline-none"
-              />
-            </div>
+            <input
+              id="ev-flyer"
+              type="url"
+              value={flyerUrl}
+              onChange={(e) => {
+                const nextUrl = e.target.value;
+                if (nextUrl.trim() !== flyerUrl.trim()) {
+                  setFlyerCrop(undefined);
+                }
+                setFlyerUrl(nextUrl);
+              }}
+              placeholder="https://drive.google.com/file/d/<FILE_ID>/view?usp=sharing or https://.../flyer.jpg"
+              className="w-full min-h-[42px] rounded-sm border border-[#111B20]/20 dark:border-[#75838A]/35 bg-white dark:bg-[#172329] px-3 font-mono text-xs text-[#111B20] dark:text-[#E8E8DE]"
+            />
 
             {flyerUrl.trim() && !parsedFlyer.isValid && (
-              <p className="text-xs font-medium text-rose-700 dark:text-rose-400">{parsedFlyer.error}</p>
+              <p className="text-xs font-medium text-rose-700 dark:text-rose-400">
+                {parsedFlyer.error}
+              </p>
             )}
 
             {parsedFlyer.isValid && parsedFlyer.sourceType !== 'NONE' && (
@@ -367,7 +1030,7 @@ export function EventFormModal({
                   <button
                     type="button"
                     onClick={() => setFlyerCropperOpen(true)}
-                    className="inline-flex min-h-[34px] items-center gap-1.5 rounded-sm border border-[#0F766E]/45 bg-white px-3 text-xs font-semibold text-[#0F766E] hover:bg-[#0F766E] hover:text-white transition-colors dark:border-[#66D6CB]/45 dark:bg-[#172329] dark:text-[#66D6CB] dark:hover:bg-[#66D6CB] dark:hover:text-[#111B20]"
+                    className="inline-flex min-h-[34px] items-center gap-1.5 rounded-sm border border-[#0F766E]/45 bg-white px-3 text-xs font-semibold text-[#0F766E] hover:bg-[#0F766E] hover:text-white transition-colors dark:border-[#66D6CB]/45 dark:bg-[#172329] dark:text-[#66D6CB]"
                   >
                     <Crop className="h-3.5 w-3.5" aria-hidden="true" />
                     Adjust Frame / Crop (16:9)
@@ -375,31 +1038,17 @@ export function EventFormModal({
                 </div>
                 <div className="space-y-2 text-xs text-[#3E4D54] dark:text-[#A6B1B6]">
                   <p>
-                    <span className="font-semibold text-[#111B20] dark:text-[#E8E8DE]">Source Type:</span>{' '}
+                    <span className="font-semibold text-[#111B20] dark:text-[#E8E8DE]">
+                      Source Type:
+                    </span>{' '}
                     {parsedFlyer.sourceType === 'GOOGLE_DRIVE'
                       ? 'Google Drive Link'
                       : 'External HTTPS Image'}
                   </p>
-                  {parsedFlyer.driveFileId && (
-                    <p>
-                      <span className="font-semibold text-[#111B20] dark:text-[#E8E8DE]">Extracted File ID:</span>{' '}
-                      <code className="font-mono text-[#0F766E] dark:text-[#66D6CB]">
-                        {parsedFlyer.driveFileId}
-                      </code>
-                    </p>
-                  )}
-                  <p className="break-all">
-                    <span className="font-semibold text-[#111B20] dark:text-[#E8E8DE]">
-                      Converted Display URL:
-                    </span>{' '}
-                    <code className="font-mono text-[11px] text-[#3E4D54] dark:text-[#A6B1B6]">
-                      {parsedFlyer.displayUrl}
-                    </code>
-                  </p>
                   {parsedFlyer.warnings.map((w, idx) => (
                     <div
                       key={idx}
-                      className="flex items-start gap-2 rounded-sm border border-amber-500/40 bg-amber-50 dark:border-amber-400/35 dark:bg-amber-950/30 p-2.5 text-amber-900 dark:text-amber-200"
+                      className="flex items-start gap-2 rounded-sm border border-amber-500/40 bg-amber-50 dark:bg-amber-950/30 p-2.5 text-amber-900 dark:text-amber-200"
                     >
                       <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                       <span>{w}</span>
@@ -410,7 +1059,7 @@ export function EventFormModal({
             )}
           </section>
 
-          {/* Eligibility, Schedule & Capacity */}
+          {/* Eligibility, Registration Window & Capacity */}
           <section className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
               <label htmlFor="ev-elig" className={labelClass}>
@@ -485,54 +1134,46 @@ export function EventFormModal({
               />
             </div>
             <div>
-              <label htmlFor="ev-quiz-start" className={labelClass}>
-                Quiz Date &amp; Time
+              <label htmlFor="ev-capacity" className={labelClass}>
+                Maximum Participant Capacity
               </label>
               <input
-                id="ev-quiz-start"
-                type="datetime-local"
-                value={quizStartsAt}
-                onChange={(e) => setQuizStartsAt(e.target.value)}
-                className={inputClass}
+                id="ev-capacity"
+                type="number"
+                min={1}
+                max={50000}
+                value={participantCapacity}
+                onChange={(e) => setParticipantCapacity(e.target.value)}
+                className={`${inputClass} font-mono`}
               />
             </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label htmlFor="ev-duration" className={labelClass}>
-                  Duration (min)
-                </label>
+            <div className="flex flex-col justify-end gap-2 pb-1">
+              <label className="flex items-center gap-2.5 text-xs font-medium text-[#111B20] dark:text-[#E8E8DE] cursor-pointer">
                 <input
-                  id="ev-duration"
-                  type="number"
-                  min={1}
-                  max={360}
-                  value={durationMinutes}
-                  onChange={(e) => setDurationMinutes(e.target.value)}
-                  className={`${inputClass} font-mono`}
+                  type="checkbox"
+                  checked={registrationOpen}
+                  onChange={(e) => setRegistrationOpen(e.target.checked)}
+                  className="h-4 w-4 accent-[#0F766E]"
                 />
-              </div>
-              <div>
-                <label htmlFor="ev-capacity" className={labelClass}>
-                  Capacity
-                </label>
+                Accepting participant registrations
+              </label>
+              <label className="flex items-center gap-2.5 text-xs font-medium text-[#111B20] dark:text-[#E8E8DE] cursor-pointer">
                 <input
-                  id="ev-capacity"
-                  type="number"
-                  min={1}
-                  max={50000}
-                  value={participantCapacity}
-                  onChange={(e) => setParticipantCapacity(e.target.value)}
-                  className={`${inputClass} font-mono`}
+                  type="checkbox"
+                  checked={waitlistEnabled}
+                  onChange={(e) => setWaitlistEnabled(e.target.checked)}
+                  className="h-4 w-4 accent-amber-600"
                 />
-              </div>
+                Enable automatic waitlist when capacity is full
+              </label>
             </div>
           </section>
 
-          {/* Contact & Instructions */}
-          <section className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+          {/* Contact, Instructions & Lifecycle */}
+          <section className="grid grid-cols-1 gap-4 sm:grid-cols-3 border-t border-[#111B20]/12 dark:border-[#75838A]/25 pt-4">
             <div>
               <label htmlFor="ev-cname" className={labelClass}>
-                Coordinator Name
+                Primary Contact Name
               </label>
               <input
                 id="ev-cname"
@@ -544,7 +1185,7 @@ export function EventFormModal({
             </div>
             <div>
               <label htmlFor="ev-cemail" className={labelClass}>
-                Coordinator Email
+                Contact Email
               </label>
               <input
                 id="ev-cemail"
@@ -556,7 +1197,7 @@ export function EventFormModal({
             </div>
             <div>
               <label htmlFor="ev-cphone" className={labelClass}>
-                Coordinator Phone
+                Contact Phone
               </label>
               <input
                 id="ev-cphone"
@@ -566,9 +1207,10 @@ export function EventFormModal({
                 className={inputClass}
               />
             </div>
+
             <div className="sm:col-span-3">
               <label htmlFor="ev-inst" className={labelClass}>
-                Examination Instructions
+                {eventType === 'QUIZ' ? 'Examination Instructions' : 'Event Instructions'}
               </label>
               <textarea
                 id="ev-inst"
@@ -578,7 +1220,8 @@ export function EventFormModal({
                 className={textareaClass}
               />
             </div>
-            <div className="sm:col-span-3">
+
+            <div className="sm:col-span-2">
               <label htmlFor="ev-terms" className={labelClass}>
                 Terms &amp; Conditions
               </label>
@@ -590,101 +1233,23 @@ export function EventFormModal({
                 className={textareaClass}
               />
             </div>
-          </section>
 
-          {/* Quiz Master Assignment & Registration Toggle */}
-          <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 border-t border-[#111B20]/12 dark:border-[#75838A]/25 pt-4">
             <div>
-              <p className={labelClass}>Assign Quiz Masters</p>
-              {quizMasters.length === 0 ? (
-                <p className="mt-1.5 text-xs text-[#5A6870] dark:text-[#93A0A6]">
-                  No Quiz Master accounts created yet. You can create and assign Quiz Masters after
-                  saving this event.
-                </p>
-              ) : (
-                <div className="mt-2 space-y-1.5 max-h-36 overflow-y-auto rounded-sm border border-[#111B20]/15 dark:border-[#75838A]/30 bg-[#F4F5EF] dark:bg-[#111B20] p-2.5">
-                  {quizMasters.map((qm) => (
-                    <label
-                      key={qm.id}
-                      className="flex items-center gap-2.5 text-xs text-[#111B20] dark:text-[#E8E8DE] cursor-pointer py-1"
-                    >
-                      <input
-                        type="checkbox"
-                        checked={assignedQuizMasterIds.includes(qm.id)}
-                        onChange={() => toggleQuizMaster(qm.id)}
-                        className="h-4 w-4 accent-[#B9D96B]"
-                      />
-                      <span className="font-medium">{qm.fullName}</span>
-                      <span className="text-[#5A6870] dark:text-[#93A0A6]">({qm.email})</span>
-                    </label>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            <div className="space-y-3">
-              <div>
-                <label htmlFor="ev-status" className={labelClass}>
-                  Event lifecycle status
-                </label>
-                <select
-                  id="ev-status"
-                  value={status}
-                  onChange={(e) => setStatus(e.target.value as QuizStatus)}
-                  className={inputClass}
-                >
-                  <option value="DRAFT">Draft (Hidden from participants)</option>
-                  <option value="PREPARATION">Under Preparation</option>
-                  <option value="PUBLISHED">Published (Visible to participants)</option>
-                  <option value="READY">Ready</option>
-                  <option value="ARCHIVED">Archived</option>
-                </select>
-              </div>
-              <label className="flex items-center gap-2.5 text-xs font-medium text-[#111B20] dark:text-[#E8E8DE] cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={registrationOpen}
-                  onChange={(e) => setRegistrationOpen(e.target.checked)}
-                  className="h-4 w-4 accent-[#0F766E] dark:accent-[#66D6CB]"
-                />
-                Accepting participant registrations
+              <label htmlFor="ev-status" className={labelClass}>
+                Event lifecycle status
               </label>
-
-              <div>
-                <p className={labelClass}>Examination security mode</p>
-                <div className="mt-2 grid grid-cols-1 gap-2">
-                  {(['STANDARD', 'ENHANCED', 'STRICT'] as ExaminationSecurityMode[]).map((modeKey) => {
-                    const preset = SECURITY_MODE_PRESETS[modeKey];
-                    const selected = securityMode === modeKey;
-                    return (
-                      <button
-                        key={modeKey}
-                        type="button"
-                        onClick={() => setSecurityMode(modeKey)}
-                        className={`rounded-sm border px-3 py-2 text-left transition-colors ${
-                          selected
-                            ? 'border-[#3F6212] dark:border-[#B9D96B] bg-[#B9D96B]/20 dark:bg-[#B9D96B]/10 text-[#111B20] dark:text-[#E8E8DE]'
-                            : 'border-[#111B20]/15 dark:border-[#75838A]/35 bg-[#F4F5EF] dark:bg-[#111B20] text-[#3E4D54] dark:text-[#A6B1B6] hover:border-[#0F766E] dark:hover:border-[#66D6CB]/60'
-                        }`}
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-xs font-semibold text-[#111B20] dark:text-[#E8E8DE]">
-                            {preset.label}
-                          </span>
-                          {selected && (
-                            <span className="text-[11px] font-semibold text-[#3F6212] dark:text-[#B9D96B]">
-                              Selected
-                            </span>
-                          )}
-                        </div>
-                        <p className="mt-0.5 text-[11px] leading-snug text-[#3E4D54] dark:text-[#A6B1B6]">
-                          {preset.description}
-                        </p>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
+              <select
+                id="ev-status"
+                value={status}
+                onChange={(e) => setStatus(e.target.value as QuizStatus)}
+                className={inputClass}
+              >
+                <option value="DRAFT">Draft (Hidden from participants)</option>
+                <option value="PREPARATION">Under Preparation</option>
+                <option value="PUBLISHED">Published (Visible to participants)</option>
+                <option value="READY">Ready</option>
+                <option value="ARCHIVED">Archived</option>
+              </select>
             </div>
           </section>
 
@@ -692,7 +1257,7 @@ export function EventFormModal({
             <button
               type="button"
               onClick={onClose}
-              className="min-h-[42px] rounded-sm border border-[#111B20]/20 dark:border-[#75838A]/40 bg-[#F4F5EF] dark:bg-[#111B20] px-4 text-sm font-semibold text-[#111B20] dark:text-[#E8E8DE] hover:border-[#0F766E] dark:hover:border-[#66D6CB]"
+              className="min-h-[42px] rounded-sm border border-[#111B20]/20 dark:border-[#75838A]/40 bg-[#F4F5EF] dark:bg-[#111B20] px-4 text-sm font-semibold text-[#111B20] dark:text-[#E8E8DE]"
             >
               Cancel
             </button>
@@ -700,7 +1265,7 @@ export function EventFormModal({
               type="button"
               disabled={saving}
               onClick={(e) => handleSubmit(e, 'DRAFT')}
-              className="min-h-[42px] rounded-sm border border-[#111B20]/20 dark:border-[#75838A]/40 bg-[#F4F5EF] dark:bg-[#111B20] px-4 text-sm font-semibold text-[#3E4D54] dark:text-[#A6B1B6] hover:border-[#111B20] dark:hover:border-[#E8E8DE] hover:text-[#111B20] dark:hover:text-[#E8E8DE] disabled:opacity-60"
+              className="min-h-[42px] rounded-sm border border-[#111B20]/20 dark:border-[#75838A]/40 bg-[#F4F5EF] dark:bg-[#111B20] px-4 text-sm font-semibold text-[#3E4D54] dark:text-[#A6B1B6] disabled:opacity-60"
             >
               Save as draft
             </button>
@@ -709,11 +1274,12 @@ export function EventFormModal({
               disabled={saving}
               className="min-h-[42px] rounded-sm bg-[#B9D96B] px-5 text-sm font-semibold text-[#111B20] hover:bg-[#66D6CB] disabled:opacity-60 transition-colors"
             >
-              {saving ? 'Saving...' : initialQuiz ? 'Save changes' : 'Save event'}
+              {saving ? 'Saving...' : initialQuiz ? 'Save changes' : 'Create Event'}
             </button>
           </div>
         </form>
       </div>
+
       {flyerCropperOpen && parsedFlyer.isValid && parsedFlyer.displayUrl && (
         <PhotoFrameCropper
           imageUrl={parsedFlyer.displayUrl}
@@ -722,8 +1288,8 @@ export function EventFormModal({
           aspectLabel="16:9"
           title="Adjust Event Flyer Frame"
           subtitle="Drag and zoom to frame your flyer in the exact 16:9 card ratio used across the site."
-          previewTitle={title || 'Examination Event'}
-          previewSubtitle={category || 'Official Quiz'}
+          previewTitle={title || 'Official Event'}
+          previewSubtitle={category || 'Official Event'}
           initialCrop={flyerCrop}
           onApply={(nextCrop) => setFlyerCrop(nextCrop)}
           onClose={() => setFlyerCropperOpen(false)}

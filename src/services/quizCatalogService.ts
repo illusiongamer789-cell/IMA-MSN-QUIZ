@@ -388,6 +388,7 @@ export async function getParticipantQuizFeed(params: {
         ...q,
         registrationCount: typeof q.registeredCount === 'number' ? q.registeredCount : 0,
         isRegistered: Boolean(reg && reg.status === 'REGISTERED'),
+        isWaitlisted: Boolean(reg && reg.status === 'WAITLISTED'),
         myRegistration: reg ?? null,
         mySessionStatus: session?.status ?? null,
         resultsPublished: q.resultApprovalStatus === 'APPROVED_PUBLISHED',
@@ -423,11 +424,11 @@ export interface RegistrationConsentSubmission {
 export async function registerForQuiz(
   quizId: string,
   _user: PublicUser,
-  consent: RegistrationConsentSubmission
+  consent?: RegistrationConsentSubmission
 ): Promise<RegistrationRecord> {
-  const res = await workerPost<{ registration: RegistrationRecord }>(
+  const res = await workerPost<{ registration: RegistrationRecord; waitlisted?: boolean }>(
     `/api/participant/quizzes/${encodeURIComponent(quizId)}/register`,
-    { consent }
+    consent ? { consent } : {}
   );
   invalidateParticipantQuizFeedCache();
   return res.registration;

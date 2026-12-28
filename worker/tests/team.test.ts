@@ -217,7 +217,7 @@ test('GET /api/team is publicly readable without login and Admin team routes enf
     ENV
   );
   assert.equal(emptyRes.status, 200);
-  assert.equal(emptyRes.headers.get('Cache-Control'), 'public, max-age=120, s-maxage=300');
+  assert.equal(emptyRes.headers.get('Cache-Control'), 'public, max-age=0, must-revalidate');
   assert.deepEqual(await emptyRes.json(), { members: [] });
 
   // 2) Unauthenticated / participant writes are blocked

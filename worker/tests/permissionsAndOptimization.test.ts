@@ -230,18 +230,41 @@ test('team handlers cache public reads, scope save queries by group, and patch o
   assert.equal(saveQuery.collectionId, 'team_members');
   assert.deepEqual(saveQuery.filters, [{ field: 'group', op: 'EQUAL', value: 'IMA' }]);
 
-  // Reordering only team_2 and team_1 keeps team_3/team_4 untouched and uses patch ops
+  // Reordering only team_2 and team_1 keeps team_3/team_4 untouched, queries only IMA, and uses patch ops
+  const queriesBeforeReorder = queries.length;
   await handleReorderTeamMembers({
     store: wrappedStore,
     actor,
     body: { group: 'IMA', orderedIds: ['team_2', 'team_1', 'team_3'] },
     now: 30,
   });
+  const reorderQuery = queries[queriesBeforeReorder];
+  assert.equal(reorderQuery.collectionId, 'team_members');
+  assert.deepEqual(reorderQuery.filters, [{ field: 'group', op: 'EQUAL', value: 'IMA' }]);
   const lastBatch = batchWrites[batchWrites.length - 1];
   const memberOps = lastBatch.filter((op) => op.path.startsWith('team_members/'));
   assert.ok(memberOps.every((op) => op.type === 'patch'), 'reorder should use patch ops');
   assert.ok(!memberOps.some((op) => op.path === 'team_members/team_3'), 'unchanged member_3 should not be rewritten');
   assert.equal(memberOps.length, 2);
+
+  // Repeating the identical reorder skips batchWrite completely (0 extra writes)
+  const batchesBeforeNoopReorder = batchWrites.length;
+  await handleReorderTeamMembers({
+    store: wrappedStore,
+    actor,
+    body: { group: 'IMA', orderedIds: ['team_2', 'team_1', 'team_3'] },
+    now: 35,
+  });
+  assert.equal(batchWrites.length, batchesBeforeNoopReorder);
+
+  // Saving an identical team member skips batchWrite completely (0 extra writes)
+  await handleSaveTeamMember({
+    store: wrappedStore,
+    actor,
+    body: { id: 'team_3', name: 'Dr. Three', designation: 'Treasurer', group: 'IMA' },
+    now: 40,
+  });
+  assert.equal(batchWrites.length, batchesBeforeNoopReorder);
 
   // After mutation, list query executes fresh once
   const before = queries.length;

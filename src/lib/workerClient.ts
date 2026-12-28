@@ -77,7 +77,7 @@ async function requestWorker<T>(
   method: 'GET' | 'POST',
   path: string,
   body?: Record<string, unknown>,
-  options?: { requireAuth?: boolean }
+  options?: { requireAuth?: boolean; cache?: RequestCache }
 ): Promise<T> {
   const requireAuth = options?.requireAuth ?? true;
   const baseUrl = getWorkerBaseUrl();
@@ -97,6 +97,7 @@ async function requestWorker<T>(
     res = await fetch(url, {
       method,
       headers,
+      ...(options?.cache ? { cache: options.cache } : {}),
       ...(method === 'POST' ? { body: JSON.stringify(body ?? {}) } : {}),
     });
   } catch {
@@ -141,13 +142,19 @@ export function workerGet<T>(path: string): Promise<T> {
   return promise;
 }
 
-export function workerPublicGet<T>(path: string): Promise<T> {
-  const key = `pub:${path.startsWith('/') ? path : `/${path}`}`;
+export function workerPublicGet<T>(
+  path: string,
+  options?: { cache?: RequestCache }
+): Promise<T> {
+  const key = `pub:${options?.cache ?? 'default'}:${path.startsWith('/') ? path : `/${path}`}`;
   const pending = inFlightGets.get(key);
   if (pending) {
     return pending as Promise<T>;
   }
-  const promise = requestWorker<T>('GET', path, undefined, { requireAuth: false }).finally(() => {
+  const promise = requestWorker<T>('GET', path, undefined, {
+    requireAuth: false,
+    cache: options?.cache,
+  }).finally(() => {
     if (inFlightGets.get(key) === promise) {
       inFlightGets.delete(key);
     }

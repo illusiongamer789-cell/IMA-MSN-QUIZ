@@ -26,7 +26,7 @@ import { useAuth } from '../../context/AuthContext';
 import { ApiError } from '../../lib/api';
 import { useLiveQuizSync } from '../../hooks/useLiveQuizSync';
 import { performLiveHostAction } from '../../services/liveQuizService';
-import { exportQuizResultsCsv } from '../../services/quizCatalogService';
+import { exportQuizResultsXlsx } from '../../services/eventService';
 import { DynamicLeaderboardView } from '../live/DynamicLeaderboardView';
 
 interface LiveControlRoomProps {
@@ -424,12 +424,12 @@ export function LiveControlRoom({
                     if (!user) return;
                     setExportingCsv(true);
                     try {
-                      await exportQuizResultsCsv(snapshot.quiz.id, user);
-                      onFeedback('success', 'Rank-wise results CSV exported successfully.');
+                      await exportQuizResultsXlsx(snapshot.quiz.id, user);
+                      onFeedback('success', 'Quiz Results Excel (.xlsx) workbook exported successfully.');
                     } catch (err) {
                       onFeedback(
                         'error',
-                        err instanceof Error ? err.message : 'Failed to export results CSV.'
+                        err instanceof Error ? err.message : 'Failed to export results workbook.'
                       );
                     } finally {
                       setExportingCsv(false);
@@ -438,7 +438,7 @@ export function LiveControlRoom({
                   className="inline-flex min-h-[46px] items-center gap-2 rounded-sm border border-[#0F766E]/45 bg-[#F4F5EF] px-5 text-sm font-semibold text-[#0F766E] hover:bg-[#0F766E]/10 disabled:opacity-60 transition-colors dark:border-[#66D6CB]/50 dark:bg-[#111B20] dark:text-[#66D6CB] dark:hover:bg-[#66D6CB]/10"
                 >
                   <Download className="h-4 w-4" aria-hidden="true" />
-                  {exportingCsv ? 'Exporting CSV...' : 'Export rank-wise CSV'}
+                  {exportingCsv ? 'Exporting Excel...' : 'Export Results (.xlsx)'}
                 </button>
                 {onViewResults && (
                   <button

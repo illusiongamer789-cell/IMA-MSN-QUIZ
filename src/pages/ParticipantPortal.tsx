@@ -7,6 +7,8 @@ import {
   ChevronRight,
   Clock,
   Compass,
+  ExternalLink,
+  MapPin,
   Maximize2,
   Radio,
   ShieldCheck,
@@ -14,6 +16,12 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import {
+  COORDINATOR_ROLE_LABELS,
+  getEffectiveEventType,
+  getEventLevelLabel,
+  getEventTypeLabel,
+} from '../../shared/events';
 import type {
   ParticipantQuizFeedResponse,
   ParticipantQuizSummary,
@@ -23,6 +31,10 @@ import type { LiveParticipantSnapshot } from '../../shared/types';
 import { useAuth } from '../context/AuthContext';
 import { getRouteForRole, type AppRoute } from '../hooks/useRouter';
 import { ApiError } from '../lib/api';
+import {
+  cancelEventRegistration,
+  getWebinarJoinLink,
+} from '../services/eventService';
 import { startOrResumeExamSession } from '../services/examService';
 import { joinLiveQuizRoom } from '../services/liveQuizService';
 import {
@@ -93,9 +105,14 @@ export function ParticipantPortal({ onExamActiveChange, onNavigate }: Participan
   const [tourOpen, setTourOpen] = useState(false);
   const [tourAutoEvaluated, setTourAutoEvaluated] = useState(false);
   const [consentTargetQuiz, setConsentTargetQuiz] = useState<ParticipantQuizSummary | null>(null);
+  const [nonExamTargetEvent, setNonExamTargetEvent] = useState<ParticipantQuizSummary | null>(null);
   const [openLobbyAfterConsent, setOpenLobbyAfterConsent] = useState(false);
   const [submittingConsent, setSubmittingConsent] = useState(false);
   const [consentError, setConsentError] = useState<string | null>(null);
+  const [confirmCancelEventId, setConfirmCancelEventId] = useState<string | null>(null);
+  const [cancellingEvent, setCancellingEvent] = useState(false);
+  const [revealedJoinLink, setRevealedJoinLink] = useState<{ eventId: string; url: string; platform: string } | null>(null);
+  const [loadingJoinLink, setLoadingJoinLink] = useState(false);
 
   // Modals & Live Exam State
   const [selectedDetail, setSelectedDetail] = useState<ParticipantQuizSummary | null>(null);
@@ -192,8 +209,78 @@ export function ParticipantPortal({ onExamActiveChange, onNavigate }: Participan
   ) => {
     setBanner(null);
     setConsentError(null);
+    if (getEffectiveEventType(quiz) !== 'QUIZ') {
+      // Non-Quiz events (Webinar / Offline Event) MUST NOT use exam integrity consent.
+      setNonExamTargetEvent(quiz);
+      return;
+    }
     setOpenLobbyAfterConsent(Boolean(options?.openLobbyAfter));
     setConsentTargetQuiz(quiz);
+  };
+
+  const handleConfirmNonExamRegistration = async () => {
+    if (!nonExamTargetEvent) return;
+    setSubmittingConsent(true);
+    setConsentError(null);
+    try {
+      const reg = await registerForQuiz(nonExamTargetEvent.id, user);
+      const evt = nonExamTargetEvent;
+      setNonExamTargetEvent(null);
+      setSelectedDetail(null);
+      setBanner({
+        type: 'success',
+        text:
+          reg.status === 'WAITLISTED'
+            ? `You have been added to the waitlist for "${evt.title}"${reg.waitlistPosition ? ` (Position #${reg.waitlistPosition})` : ''}.`
+            : `Confirmed! You are registered for "${evt.title}" (${participantProfile?.participantId ?? user.participantId}).`,
+      });
+      await Promise.all([loadFeed(), refreshStatus()]);
+    } catch (err) {
+      setConsentError(
+        err instanceof ApiError || err instanceof Error ? err.message : 'Registration failed.'
+      );
+    } finally {
+      setSubmittingConsent(false);
+    }
+  };
+
+  const handleConfirmCancelRegistration = async (event: ParticipantQuizSummary) => {
+    setCancellingEvent(true);
+    setBanner(null);
+    try {
+      const res = await cancelEventRegistration(event.id);
+      setConfirmCancelEventId(null);
+      setSelectedDetail(null);
+      setRevealedJoinLink(null);
+      setBanner({
+        type: 'success',
+        text: `Your registration for "${event.title}" has been cancelled.${res.promotedUserId ? ' A waitlisted participant was automatically promoted.' : ''}`,
+      });
+      await Promise.all([loadFeed(), refreshStatus()]);
+    } catch (err) {
+      setBanner({
+        type: 'error',
+        text: err instanceof ApiError || err instanceof Error ? err.message : 'Cancellation failed.',
+      });
+    } finally {
+      setCancellingEvent(false);
+    }
+  };
+
+  const handleFetchJoinLink = async (eventId: string) => {
+    setLoadingJoinLink(true);
+    setBanner(null);
+    try {
+      const res = await getWebinarJoinLink(eventId);
+      setRevealedJoinLink({ eventId, url: res.joinUrl, platform: res.platform });
+    } catch (err) {
+      setBanner({
+        type: 'error',
+        text: err instanceof ApiError || err instanceof Error ? err.message : 'Unable to retrieve webinar link.',
+      });
+    } finally {
+      setLoadingJoinLink(false);
+    }
   };
 
   const handleConfirmRegistrationConsent = async (consent: RegistrationConsentSubmission) => {
@@ -201,14 +288,17 @@ export function ParticipantPortal({ onExamActiveChange, onNavigate }: Participan
     setSubmittingConsent(true);
     setConsentError(null);
     try {
-      await registerForQuiz(consentTargetQuiz.id, user, consent);
+      const reg = await registerForQuiz(consentTargetQuiz.id, user, consent);
       const registeredQuiz = consentTargetQuiz;
-      const shouldOpenLobby = openLobbyAfterConsent;
+      const shouldOpenLobby = openLobbyAfterConsent && reg.status === 'REGISTERED';
       setConsentTargetQuiz(null);
       setSelectedDetail(null);
       setBanner({
         type: 'success',
-        text: `Confirmed! You are registered for "${registeredQuiz.title}" (${participantProfile?.participantId ?? user.participantId}). Integrity consent proof recorded.`,
+        text:
+          reg.status === 'WAITLISTED'
+            ? `Waitlisted! You are #${reg.waitlistPosition ?? ''} on the waitlist for "${registeredQuiz.title}".`
+            : `Confirmed! You are registered for "${registeredQuiz.title}" (${participantProfile?.participantId ?? user.participantId}). Integrity consent proof recorded.`,
       });
       await Promise.all([loadFeed(), refreshStatus()]);
       if (shouldOpenLobby) {
@@ -296,9 +386,12 @@ export function ParticipantPortal({ onExamActiveChange, onNavigate }: Participan
   const liveQuizzes = feed?.liveQuizzes ?? [];
   const upcomingQuizzes = feed?.upcomingQuizzes ?? [];
   const previousQuizzes = (feed?.previousQuizzes ?? []).slice(0, 2);
-  const registeredQuizzes = [...liveQuizzes, ...upcomingQuizzes].filter((q) => q.isRegistered);
+  const registeredQuizzes = [...liveQuizzes, ...upcomingQuizzes].filter(
+    (q) => q.isRegistered || q.isWaitlisted
+  );
 
   const canEnterQuizRoom = (quiz: ParticipantQuizSummary): boolean => {
+    if (getEffectiveEventType(quiz) !== 'QUIZ') return false;
     const isHostLiveQuiz = quiz.config.mode === 'SYNCHRONIZED';
     if (isHostLiveQuiz) {
       return (
@@ -1041,7 +1134,9 @@ export function ParticipantPortal({ onExamActiveChange, onNavigate }: Participan
               <div className="flex items-start justify-between gap-3">
                 <div>
                   <p className="type-eyebrow text-[#0F766E] dark:text-[#66D6CB]">
-                    {selectedDetail.organizingCommittee} · {selectedDetail.category}
+                    {getEventTypeLabel(getEffectiveEventType(selectedDetail))} ·{' '}
+                    {getEventLevelLabel(selectedDetail.competitionScope)} ·{' '}
+                    {selectedDetail.category}
                   </p>
                   <h2 className="mt-1 type-page-title text-[#111B20] dark:text-[#E8E8DE]">
                     {selectedDetail.title}
@@ -1049,7 +1144,10 @@ export function ParticipantPortal({ onExamActiveChange, onNavigate }: Participan
                 </div>
                 <button
                   type="button"
-                  onClick={() => setSelectedDetail(null)}
+                  onClick={() => {
+                    setSelectedDetail(null);
+                    setConfirmCancelEventId(null);
+                  }}
                   aria-label="Close event details"
                   className="p-2 rounded-sm text-[#5A6870] hover:bg-[#EAECE4] hover:text-[#111B20] dark:text-[#93A0A6] dark:hover:bg-[#111B20] dark:hover:text-[#E8E8DE]"
                 >
@@ -1057,15 +1155,94 @@ export function ParticipantPortal({ onExamActiveChange, onNavigate }: Participan
                 </button>
               </div>
 
+              {(selectedDetail.isWaitlisted || selectedDetail.myRegistration?.status === 'WAITLISTED') && (
+                <div className="rounded-sm border border-amber-500/40 bg-amber-50 px-4 py-2.5 text-xs font-medium text-amber-900 dark:bg-amber-950/30 dark:text-amber-200">
+                  You are currently <strong>WAITLISTED</strong>
+                  {selectedDetail.myRegistration?.waitlistPosition
+                    ? ` (Position #${selectedDetail.myRegistration.waitlistPosition})`
+                    : ''}
+                  . You will be automatically promoted if a confirmed seat opens.
+                </div>
+              )}
+
               {(selectedDetail.detailedDescription || selectedDetail.shortDescription) && (
                 <p className="type-body text-[#3E4D54] dark:text-[#E8E8DE]/85">
                   {selectedDetail.detailedDescription || selectedDetail.shortDescription}
                 </p>
               )}
 
+              {/* Prominent Offline Event Venue Card */}
+              {getEffectiveEventType(selectedDetail) === 'OFFLINE' && selectedDetail.offlineConfig && (
+                <div className="rounded-sm border border-amber-500/40 bg-amber-50/70 p-4 text-xs dark:bg-amber-950/25 space-y-1">
+                  <p className="font-semibold text-amber-900 dark:text-amber-200 flex items-center gap-1.5">
+                    <MapPin className="h-4 w-4" aria-hidden="true" />
+                    Venue Details
+                  </p>
+                  <p className="text-sm font-bold text-[#111B20] dark:text-[#E8E8DE]">
+                    {selectedDetail.offlineConfig.venueName}
+                  </p>
+                  {selectedDetail.offlineConfig.venueAddress && (
+                    <p className="text-[#3E4D54] dark:text-[#E8E8DE]/80">
+                      {selectedDetail.offlineConfig.venueAddress}
+                    </p>
+                  )}
+                  <p className="font-medium text-[#111B20] dark:text-[#E8E8DE]">
+                    {[selectedDetail.offlineConfig.city, selectedDetail.offlineConfig.state]
+                      .filter(Boolean)
+                      .join(', ')}
+                  </p>
+                  {selectedDetail.offlineConfig.participationFee && (
+                    <p className="pt-1 font-semibold text-amber-900 dark:text-amber-200">
+                      Participation Fee: {selectedDetail.offlineConfig.participationFee}
+                    </p>
+                  )}
+                </div>
+              )}
+
+              {/* Protected Webinar Joining Link */}
+              {getEffectiveEventType(selectedDetail) === 'WEBINAR' && (
+                <div className="rounded-sm border border-sky-500/35 bg-sky-50/70 p-4 text-xs dark:bg-sky-950/25 space-y-2">
+                  <p className="font-semibold text-sky-900 dark:text-sky-200">
+                    Platform: {selectedDetail.webinarConfig?.platform ?? 'ZOOM'}
+                    {selectedDetail.webinarConfig?.date
+                      ? ` · ${selectedDetail.webinarConfig.date}`
+                      : ''}
+                    {selectedDetail.webinarConfig?.startTime
+                      ? ` (${selectedDetail.webinarConfig.startTime}${selectedDetail.webinarConfig.endTime ? ` – ${selectedDetail.webinarConfig.endTime}` : ''})`
+                      : ''}
+                  </p>
+                  {selectedDetail.isRegistered ? (
+                    revealedJoinLink?.eventId === selectedDetail.id ? (
+                      <a
+                        href={revealedJoinLink.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex min-h-[38px] items-center gap-1.5 rounded-sm bg-[#0F766E] px-4 text-xs font-semibold text-white hover:bg-[#0D9488]"
+                      >
+                        <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                        Open Protected Webinar Link
+                      </a>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={loadingJoinLink}
+                        onClick={() => void handleFetchJoinLink(selectedDetail.id)}
+                        className="inline-flex min-h-[36px] items-center gap-1.5 rounded-sm bg-[#0F766E] px-3.5 text-xs font-semibold text-white disabled:opacity-60"
+                      >
+                        {loadingJoinLink ? 'Verifying access...' : 'Access Joining Link'}
+                      </button>
+                    )
+                  ) : (
+                    <p className="text-[#3E4D54] dark:text-[#A6B1B6]">
+                      The joining link becomes available here once your registration is confirmed.
+                    </p>
+                  )}
+                </div>
+              )}
+
               <div className="grid grid-cols-1 gap-2.5 rounded-sm border border-[#111B20]/15 bg-[#F4F5EF] p-4 text-xs sm:grid-cols-2 dark:border-[#75838A]/30 dark:bg-[#111B20]">
                 <p>
-                  <strong className="font-semibold text-[#5A6870] dark:text-[#93A0A6]">Exam date &amp; time:</strong>{' '}
+                  <strong className="font-semibold text-[#5A6870] dark:text-[#93A0A6]">Date &amp; time:</strong>{' '}
                   {formatDateTime(selectedDetail.quizStartsAt)}
                 </p>
                 <p>
@@ -1081,59 +1258,114 @@ export function ParticipantPortal({ onExamActiveChange, onNavigate }: Participan
                   {selectedDetail.targetAudience || 'MBBS Students'}
                 </p>
                 <p>
-                  <strong className="font-semibold text-[#5A6870] dark:text-[#93A0A6]">College restrictions:</strong>{' '}
-                  {selectedDetail.collegeRestrictions || 'None'}
-                </p>
-                <p>
-                  <strong className="font-semibold text-[#5A6870] dark:text-[#93A0A6]">Batch restrictions:</strong>{' '}
-                  {selectedDetail.yearRestrictions || 'None'}
-                </p>
-                <p>
-                  <strong className="font-semibold text-[#5A6870] dark:text-[#93A0A6]">Mode:</strong>{' '}
-                  {selectedDetail.config.mode === 'SYNCHRONIZED'
-                    ? 'Host-controlled live quiz'
-                    : 'Self-paced examination'}
-                </p>
-                <p>
-                  <strong className="font-semibold text-[#5A6870] dark:text-[#93A0A6]">Duration &amp; seats:</strong>{' '}
+                  <strong className="font-semibold text-[#5A6870] dark:text-[#93A0A6]">Seats:</strong>{' '}
                   <span className="font-mono tabular-nums">
-                    {selectedDetail.durationMinutes} min · {selectedDetail.registrationCount}/
-                    {selectedDetail.participantCapacity}
+                    {selectedDetail.registrationCount}/{selectedDetail.participantCapacity}
+                    {selectedDetail.waitlistedCount ? ` (${selectedDetail.waitlistedCount} waitlisted)` : ''}
                   </span>
                 </p>
+                <p>
+                  <strong className="font-semibold text-[#5A6870] dark:text-[#93A0A6]">Committee:</strong>{' '}
+                  {selectedDetail.organizingCommittee}
+                </p>
               </div>
+
+              {/* Public Coordinator Directory (names & designations only) */}
+              {selectedDetail.coordinatorDirectory && selectedDetail.coordinatorDirectory.length > 0 && (
+                <div className="space-y-1.5 text-xs">
+                  <p className="font-semibold text-[#111B20] dark:text-[#E8E8DE]">
+                    Assigned Coordinators &amp; Speakers
+                  </p>
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    {selectedDetail.coordinatorDirectory.map((c, idx) => (
+                      <div
+                        key={`${c.userId}-${c.role}-${idx}`}
+                        className="rounded-sm border border-[#111B20]/12 bg-[#F4F5EF] px-3 py-2 dark:border-[#75838A]/25 dark:bg-[#111B20]"
+                      >
+                        <p className="font-semibold text-[#111B20] dark:text-[#E8E8DE]">{c.name}</p>
+                        <p className="text-[11px] text-[#5A6870] dark:text-[#93A0A6]">
+                          {COORDINATOR_ROLE_LABELS[c.role] ?? c.role}
+                          {c.designation ? ` · ${c.designation}` : ''}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               {selectedDetail.instructions && (
                 <div className="space-y-1.5 type-secondary text-[#3E4D54] dark:text-[#E8E8DE]/80">
                   <p className="font-semibold text-[#111B20] dark:text-[#E8E8DE]">
-                    Examination instructions
+                    {getEffectiveEventType(selectedDetail) === 'QUIZ'
+                      ? 'Examination instructions'
+                      : 'Event instructions'}
                   </p>
                   <p className="leading-relaxed">{selectedDetail.instructions}</p>
                 </div>
               )}
 
+              {confirmCancelEventId === selectedDetail.id && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-sm border border-rose-500/40 bg-rose-50 px-4 py-3 text-xs text-rose-900 dark:bg-rose-950/35 dark:text-rose-200">
+                  <span>Cancel your registration for this event?</span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={cancellingEvent}
+                      onClick={() => void handleConfirmCancelRegistration(selectedDetail)}
+                      className="rounded-sm bg-rose-700 px-3 py-1.5 font-semibold text-white disabled:opacity-60"
+                    >
+                      {cancellingEvent ? 'Cancelling...' : 'Yes, cancel'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmCancelEventId(null)}
+                      className="rounded-sm border border-rose-400/50 px-3 py-1.5 font-semibold"
+                    >
+                      Keep seat
+                    </button>
+                  </div>
+                </div>
+              )}
+
               <div className="flex flex-wrap justify-end gap-3 border-t border-[#111B20]/12 pt-4 dark:border-[#75838A]/25">
+                {user?.role === 'PARTICIPANT' &&
+                  (selectedDetail.isRegistered || selectedDetail.isWaitlisted) &&
+                  !['COMPLETED', 'RESULTS_PUBLISHED', 'ARCHIVED'].includes(selectedDetail.status) &&
+                  confirmCancelEventId !== selectedDetail.id && (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmCancelEventId(selectedDetail.id)}
+                      className="min-h-[44px] rounded-sm border border-rose-500/40 px-4 text-xs font-semibold text-rose-700 hover:bg-rose-50 dark:text-rose-300"
+                    >
+                      Cancel Registration
+                    </button>
+                  )}
                 <button
                   type="button"
-                  onClick={() => setSelectedDetail(null)}
+                  onClick={() => {
+                    setSelectedDetail(null);
+                    setConfirmCancelEventId(null);
+                  }}
                   className="min-h-[44px] rounded-sm border border-[#111B20]/20 px-4 text-sm font-semibold text-[#111B20] hover:border-[#0F766E] dark:border-[#75838A]/45 dark:text-[#E8E8DE] dark:hover:border-[#66D6CB]"
                 >
                   Close
                 </button>
-                {user?.role === 'PARTICIPANT' && selectedDetail.resultsPublished && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const target = selectedDetail;
-                      setSelectedDetail(null);
-                      void handleOpenResults(target);
-                    }}
-                    className="inline-flex min-h-[44px] items-center gap-2 rounded-sm bg-[#B9D96B] px-5 text-sm font-bold text-[#111B20] hover:brightness-105"
-                  >
-                    <Award className="h-4 w-4" aria-hidden="true" />
-                    View results
-                  </button>
-                )}
+                {user?.role === 'PARTICIPANT' &&
+                  getEffectiveEventType(selectedDetail) === 'QUIZ' &&
+                  selectedDetail.resultsPublished && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const target = selectedDetail;
+                        setSelectedDetail(null);
+                        void handleOpenResults(target);
+                      }}
+                      className="inline-flex min-h-[44px] items-center gap-2 rounded-sm bg-[#B9D96B] px-5 text-sm font-bold text-[#111B20] hover:brightness-105"
+                    >
+                      <Award className="h-4 w-4" aria-hidden="true" />
+                      View results
+                    </button>
+                  )}
                 {user?.role === 'PARTICIPANT' && canEnterQuizRoom(selectedDetail) && (
                   <button
                     type="button"
@@ -1149,6 +1381,7 @@ export function ParticipantPortal({ onExamActiveChange, onNavigate }: Participan
                 )}
                 {user?.role === 'PARTICIPANT' &&
                   !selectedDetail.isRegistered &&
+                  !selectedDetail.isWaitlisted &&
                   selectedDetail.registrationOpen &&
                   ['PUBLISHED', 'READY', 'LIVE'].includes(selectedDetail.status) && (
                     <button
@@ -1156,7 +1389,10 @@ export function ParticipantPortal({ onExamActiveChange, onNavigate }: Participan
                       onClick={() => openRegistrationConsent(selectedDetail)}
                       className="min-h-[44px] rounded-sm bg-[#B9D96B] px-5 text-sm font-bold text-[#111B20] hover:brightness-105"
                     >
-                      Register now
+                      {selectedDetail.registrationCount >= selectedDetail.participantCapacity &&
+                      selectedDetail.waitlistEnabled
+                        ? 'Join Waitlist'
+                        : 'Register now'}
                     </button>
                   )}
               </div>
@@ -1294,7 +1530,7 @@ export function ParticipantPortal({ onExamActiveChange, onNavigate }: Participan
       {/* Approved Results & Top 3 Merit List Modal */}
       <PublishedResultsModal result={viewingResult} onClose={() => setViewingResult(null)} />
 
-      {/* Mandatory Examination Integrity Consent Modal during Enrollment */}
+      {/* Mandatory Examination Integrity Consent Modal — QUIZ events only */}
       {consentTargetQuiz && (
         <IntegrityConsentModal
           quiz={consentTargetQuiz}
@@ -1308,6 +1544,65 @@ export function ParticipantPortal({ onExamActiveChange, onNavigate }: Participan
           }}
           onConfirm={handleConfirmRegistrationConsent}
         />
+      )}
+
+      {/* Non-Exam Event Registration Modal — WEBINAR & OFFLINE events (no exam integrity consent) */}
+      {nonExamTargetEvent && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#111B20]/70 p-4 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="w-full max-w-md rounded-sm border border-[#111B20]/20 bg-white p-6 space-y-4 shadow-2xl dark:border-[#75838A]/40 dark:bg-[#172329]">
+            <div>
+              <p className="type-eyebrow text-[#0F766E] dark:text-[#66D6CB]">
+                {getEventTypeLabel(getEffectiveEventType(nonExamTargetEvent))} Registration
+              </p>
+              <h2 className="mt-1 type-card-title text-[#111B20] dark:text-[#E8E8DE]">
+                {nonExamTargetEvent.title}
+              </h2>
+            </div>
+            <p className="text-sm leading-relaxed text-[#3E4D54] dark:text-[#A6B1B6]">
+              Confirm your registration using your MSN profile (
+              <strong>{participantProfile?.participantId ?? user.participantId}</strong>).
+              {nonExamTargetEvent.registrationCount >= nonExamTargetEvent.participantCapacity &&
+              nonExamTargetEvent.waitlistEnabled
+                ? ' This event is currently full, so you will be placed on the waitlist.'
+                : ''}
+            </p>
+            {consentError && (
+              <p className="rounded-sm border border-rose-500/40 bg-rose-50 px-3 py-2 text-xs text-rose-800 dark:bg-rose-950/35 dark:text-rose-200">
+                {consentError}
+              </p>
+            )}
+            <div className="flex justify-end gap-3 pt-2">
+              <button
+                type="button"
+                disabled={submittingConsent}
+                onClick={() => {
+                  setNonExamTargetEvent(null);
+                  setConsentError(null);
+                }}
+                className="min-h-[40px] rounded-sm border border-[#111B20]/20 px-4 text-sm font-semibold text-[#111B20] dark:border-[#75838A]/40 dark:text-[#E8E8DE]"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={submittingConsent}
+                onClick={() => void handleConfirmNonExamRegistration()}
+                className="min-h-[40px] rounded-sm bg-[#B9D96B] px-5 text-sm font-bold text-[#111B20] hover:bg-[#66D6CB] disabled:opacity-60"
+              >
+                {submittingConsent
+                  ? 'Registering...'
+                  : nonExamTargetEvent.registrationCount >= nonExamTargetEvent.participantCapacity &&
+                      nonExamTargetEvent.waitlistEnabled
+                    ? 'Join Waitlist'
+                    : 'Confirm Registration'}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* Profile Modal opened from newcomer banner */}
@@ -1333,7 +1628,7 @@ export function ParticipantPortal({ onExamActiveChange, onNavigate }: Participan
           loading ||
           tourOpen ||
           profileModalOpen ||
-          Boolean(consentTargetQuiz || lobbyQuiz || selectedDetail || viewingResult)
+          Boolean(consentTargetQuiz || nonExamTargetEvent || lobbyQuiz || selectedDetail || viewingResult)
         }
         onRegister={(quiz) => openRegistrationConsent(quiz)}
         onViewDetails={(quiz) => setSelectedDetail(quiz)}

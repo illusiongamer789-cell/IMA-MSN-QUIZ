@@ -113,6 +113,7 @@ export interface UserRecord {
   organization?: string;
   designation?: string;
   college?: string;
+  state?: string;
   batchYear?: string;
   mobile?: string;
   participantId?: string;
@@ -254,15 +255,80 @@ export interface ExaminationConfig {
   synchronizedQuestionStartedAt: number | null;
 }
 
-// Collection: "quizzes"
+export type EventType = 'QUIZ' | 'WEBINAR' | 'OFFLINE';
+
+export type EventCoordinatorRole =
+  | 'QUIZ_MASTER'
+  | 'QUIZ_COORDINATOR'
+  | 'WEBINAR_HOST'
+  | 'WEBINAR_SPEAKER'
+  | 'WEBINAR_COORDINATOR'
+  | 'OFFLINE_COORDINATOR';
+
+export interface EventCoordinatorAssignment {
+  userId: string;
+  name: string;
+  designation?: string;
+  role: EventCoordinatorRole;
+  state?: string;
+  college?: string;
+}
+
+export type WebinarPlatform = 'ZOOM' | 'YOUTUBE_LIVE' | 'OTHER';
+
+export interface WebinarConfig {
+  platform: WebinarPlatform;
+  date: string;
+  startTime: string;
+  endTime: string;
+  hostIds: string[];
+  speakerIds: string[];
+  coordinatorIds: string[];
+  hasProtectedJoinUrl?: boolean;
+  externalMeetingId?: string;
+  externalProvider?: string;
+  sdkEnabled?: boolean;
+  recordingUrl?: string;
+}
+
+// Collection: "event_private" (Worker-only — NEVER readable/writable by browsers)
+export interface EventPrivateRecord {
+  eventId: string;
+  joinUrl?: string;
+  meetingPassword?: string;
+  hostKey?: string;
+  zoomWebinarUuid?: string;
+  zoomSdkAccountRef?: string;
+  updatedBy?: string;
+  updatedAt: number;
+}
+
+export interface OfflineEventConfig {
+  date: string;
+  startTime: string;
+  endTime: string;
+  venueName: string;
+  venueAddress: string;
+  city: string;
+  state: string;
+  coordinatorIds: string[];
+  feeAmount?: number;
+  feeCurrency?: string;
+  participationFee?: string;
+}
+
+// Collection: "quizzes" (unified events collection — legacy docs default to eventType: 'QUIZ')
 export interface QuizEvent {
   id: string;
+  eventType?: EventType;
   title: string;
   shortDescription: string;
   detailedDescription: string;
   organizingCommittee: string;
   category: string;
   competitionScope: 'NATIONAL_COUNCIL' | 'STATE_LEVEL' | 'INTERCOLLEGE';
+  stateScope?: string;
+  collegeScope?: string;
   eligibilityCriteria: string;
   targetAudience: string;
   collegeRestrictions: string;
@@ -283,6 +349,12 @@ export interface QuizEvent {
   resultApprovalStatus: ResultApprovalStatus;
   resultRejectionReason?: string;
   assignedQuizMasterIds: string[];
+  quizCoordinatorIds?: string[];
+  coordinatorDirectory?: EventCoordinatorAssignment[];
+  webinarConfig?: WebinarConfig;
+  offlineConfig?: OfflineEventConfig;
+  waitlistEnabled?: boolean;
+  waitlistedCount?: number;
   registeredCount?: number;
   questionCount?: number;
   activeSessionCount?: number; // Authoritative Worker-maintained IN_PROGRESS sessions
@@ -366,12 +438,55 @@ export interface RegistrationRecord {
   batchYear: string;
   state: string;
   studentId?: string;
-  status: 'REGISTERED' | 'CANCELLED';
+  eventType?: EventType;
+  status: 'REGISTERED' | 'WAITLISTED' | 'CANCELLED';
+  waitlistPosition?: number;
   registeredAt: number;
+  cancelledAt?: number;
+  promotedAt?: number;
   consentId?: string;
   consentPolicyVersion?: string;
   consentPolicyHash?: string;
   consentAcceptedAt?: number;
+}
+
+export type AttendanceStatus = 'ATTENDED' | 'PARTIALLY_ATTENDED' | 'ABSENT' | 'NOT_VERIFIED';
+
+export type AttendanceSource = 'MANUAL' | 'CSV_IMPORT' | 'ZOOM_WEBHOOK' | 'NOT_AVAILABLE';
+
+export interface AttendanceSessionSpan {
+  joinedAt: number;
+  leftAt?: number | null;
+  durationSeconds: number;
+  externalSessionId?: string; // Idempotent Zoom/SDK join-session identifier
+}
+
+// Collection: "event_attendance" (doc ID = `${eventId}_${userId}`)
+export interface EventAttendanceRecord {
+  id: string;
+  eventId: string;
+  userId: string;
+  participantId: string;
+  fullName: string;
+  email: string;
+  college: string;
+  state: string;
+  batchYear: string;
+  registrationStatus: RegistrationRecord['status'];
+  status: AttendanceStatus;
+  firstJoinAt?: number | null;
+  lastLeaveAt?: number | null;
+  totalDurationSeconds: number;
+  joinCount: number;
+  sessions?: AttendanceSessionSpan[];
+  source: AttendanceSource;
+  externalParticipantId?: string; // Zoom registrant_id / participant_user_id for webhook correlation
+  externalEventId?: string; // Zoom meeting/webinar instance UUID
+  markedBy?: string;
+  markedByName?: string;
+  notes?: string;
+  createdAt: number;
+  updatedAt: number;
 }
 
 // Collection: "enrollment_consents" (Immutable per enrollment)
@@ -599,8 +714,14 @@ export interface AuditLogRecord {
     | 'PII_KEY_VERSION_CHANGED'
     | 'RECON_DECOY_HIT'
     | 'RECON_CANARY_HIT'
-    | 'RECON_ENUMERATION_ALERT';
-  targetType: 'QUIZ' | 'USER' | 'REPORT' | 'SESSION' | 'SYSTEM' | 'TEAM' | 'CONTACT';
+    | 'RECON_ENUMERATION_ALERT'
+    | 'EVENT_REGISTRATION_CANCELLED'
+    | 'WEBINAR_ATTENDANCE_UPDATED'
+    | 'WEBINAR_ATTENDANCE_IMPORTED'
+    | 'REGISTRATIONS_EXPORTED'
+    | 'ATTENDANCE_EXPORTED'
+    | 'RESULTS_EXCEL_EXPORTED';
+  targetType: 'QUIZ' | 'USER' | 'REPORT' | 'SESSION' | 'SYSTEM' | 'TEAM' | 'CONTACT' | 'ATTENDANCE';
   targetId: string;
   summary: string;
   metadata?: Record<string, string | number | boolean | null>;

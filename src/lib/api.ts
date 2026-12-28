@@ -26,3 +26,19 @@ export function triggerCsvDownload(csvContent: string, filename: string): void {
   document.body.removeChild(link);
   URL.revokeObjectURL(url);
 }
+
+export function triggerXlsxDownload(bytes: Uint8Array, filename: string): void {
+  const safeCopy = new Uint8Array(bytes);
+  const blob = new Blob([safeCopy], {
+    type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename.endsWith('.xlsx') ? filename : `${filename}.xlsx`;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+}
+

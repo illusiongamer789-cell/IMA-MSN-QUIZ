@@ -358,9 +358,11 @@ export async function handleStartExam(params: {
     );
   }
 
-  const respDocs = await store.queryCollection<QuestionResponseRecord>('responses', [
-    { field: 'sessionId', op: 'EQUAL', value: session.id },
-  ]);
+  const respDocs = await store.queryCollection<QuestionResponseRecord>(
+    'responses',
+    [{ field: 'sessionId', op: 'EQUAL', value: session.id }],
+    { limit: 500 }
+  );
 
   const savedDisplaySelections: Record<string, number> = {};
   for (const d of respDocs) {
@@ -738,9 +740,11 @@ export async function handleSubmitExamSession(params: {
     };
   });
 
-  const respDocs = await store.queryCollection<QuestionResponseRecord>('responses', [
-    { field: 'sessionId', op: 'EQUAL', value: result.session.id },
-  ]);
+  const respDocs = await store.queryCollection<QuestionResponseRecord>(
+    'responses',
+    [{ field: 'sessionId', op: 'EQUAL', value: result.session.id }],
+    { limit: 500 }
+  );
 
   return {
     alreadySubmitted: result.alreadySubmitted,

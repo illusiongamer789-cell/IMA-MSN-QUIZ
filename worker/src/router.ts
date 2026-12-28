@@ -52,6 +52,16 @@ import {
   handleRevealMobile,
 } from './handlers/piiHandlers';
 import {
+  handleAuditExportAction,
+  handleCancelEventRegistration,
+  handleGetWebinarJoinLink,
+  handleImportWebinarAttendance,
+  handleListEventAttendance,
+  handleMarkWebinarAttendance,
+  handleSaveWebinarJoinLink,
+  handleValidateEventCoordinators,
+} from './handlers/eventHandlers';
+import {
   handleControlQuiz,
   handleDecideQuizReport,
   handleGetParticipantResults,
@@ -171,6 +181,14 @@ function matchPath(
   | { handler: 'PII_MOBILE_MIGRATE' }
   | { handler: 'ADMIN_USER_DELETE'; userId: string }
   | { handler: 'ADMIN_USER_BAN'; userId: string }
+  | { handler: 'EVENT_CANCEL_REGISTRATION'; eventId: string }
+  | { handler: 'EVENT_SAVE_JOIN_LINK'; eventId: string }
+  | { handler: 'EVENT_GET_JOIN_LINK'; eventId: string }
+  | { handler: 'EVENT_ATTENDANCE_LIST'; eventId: string }
+  | { handler: 'EVENT_ATTENDANCE_MARK'; eventId: string }
+  | { handler: 'EVENT_ATTENDANCE_IMPORT'; eventId: string }
+  | { handler: 'EVENT_AUDIT_EXPORT'; eventId: string }
+  | { handler: 'ADMIN_VALIDATE_COORDINATORS' }
   | null {
   const normalized = pathname.length > 1 && pathname.endsWith('/') ? pathname.slice(0, -1) : pathname;
 
@@ -349,6 +367,45 @@ function matchPath(
     return { handler: 'PII_MOBILE_MIGRATE' };
   }
 
+  const eventCancel = /^\/api\/participant\/events\/([^/]+)\/cancel$/.exec(normalized);
+  if (eventCancel && method === 'POST') {
+    return { handler: 'EVENT_CANCEL_REGISTRATION', eventId: safeDecodePathSegment(eventCancel[1]) };
+  }
+
+  const adminSaveJoinLink = /^\/api\/admin\/events\/([^/]+)\/join-link$/.exec(normalized);
+  if (adminSaveJoinLink && method === 'POST') {
+    return { handler: 'EVENT_SAVE_JOIN_LINK', eventId: safeDecodePathSegment(adminSaveJoinLink[1]) };
+  }
+
+  const eventGetJoinLink = /^\/api\/events\/([^/]+)\/join-link$/.exec(normalized);
+  if (eventGetJoinLink && method === 'GET') {
+    return { handler: 'EVENT_GET_JOIN_LINK', eventId: safeDecodePathSegment(eventGetJoinLink[1]) };
+  }
+
+  const eventAttendanceList = /^\/api\/events\/([^/]+)\/attendance$/.exec(normalized);
+  if (eventAttendanceList && method === 'GET') {
+    return { handler: 'EVENT_ATTENDANCE_LIST', eventId: safeDecodePathSegment(eventAttendanceList[1]) };
+  }
+
+  const eventAttendanceMark = /^\/api\/events\/([^/]+)\/attendance\/mark$/.exec(normalized);
+  if (eventAttendanceMark && method === 'POST') {
+    return { handler: 'EVENT_ATTENDANCE_MARK', eventId: safeDecodePathSegment(eventAttendanceMark[1]) };
+  }
+
+  const eventAttendanceImport = /^\/api\/events\/([^/]+)\/attendance\/import$/.exec(normalized);
+  if (eventAttendanceImport && method === 'POST') {
+    return { handler: 'EVENT_ATTENDANCE_IMPORT', eventId: safeDecodePathSegment(eventAttendanceImport[1]) };
+  }
+
+  const eventAuditExport = /^\/api\/events\/([^/]+)\/audit-export$/.exec(normalized);
+  if (eventAuditExport && method === 'POST') {
+    return { handler: 'EVENT_AUDIT_EXPORT', eventId: safeDecodePathSegment(eventAuditExport[1]) };
+  }
+
+  if (normalized === '/api/admin/events/validate-coordinators' && method === 'POST') {
+    return { handler: 'ADMIN_VALIDATE_COORDINATORS' };
+  }
+
   return null;
 }
 
@@ -496,7 +553,7 @@ export function createWorkerFetchHandler(deps?: WorkerDependencies) {
         const data = await handleListPublicTeamMembers({ store, cacheKey });
         return jsonResponse(data, 200, {
           ...corsHeaders,
-          'Cache-Control': 'public, max-age=120, s-maxage=300',
+          'Cache-Control': 'public, max-age=0, must-revalidate',
         });
       }
 
@@ -820,6 +877,84 @@ export function createWorkerFetchHandler(deps?: WorkerDependencies) {
             userId: route.userId,
             body,
             now,
+          });
+          return jsonResponse(data, 200, corsHeaders);
+        }
+        case 'EVENT_CANCEL_REGISTRATION': {
+          const data = await handleCancelEventRegistration({
+            store,
+            actor,
+            eventId: route.eventId,
+            now,
+          });
+          return jsonResponse(data, 200, corsHeaders);
+        }
+        case 'EVENT_SAVE_JOIN_LINK': {
+          const body = await readJsonBody(request);
+          const data = await handleSaveWebinarJoinLink({
+            store,
+            actor,
+            eventId: route.eventId,
+            body,
+            now,
+          });
+          return jsonResponse(data, 200, corsHeaders);
+        }
+        case 'EVENT_GET_JOIN_LINK': {
+          const data = await handleGetWebinarJoinLink({
+            store,
+            actor,
+            eventId: route.eventId,
+          });
+          return jsonResponse(data, 200, corsHeaders);
+        }
+        case 'EVENT_ATTENDANCE_LIST': {
+          const data = await handleListEventAttendance({
+            store,
+            actor,
+            eventId: route.eventId,
+          });
+          return jsonResponse(data, 200, corsHeaders);
+        }
+        case 'EVENT_ATTENDANCE_MARK': {
+          const body = await readJsonBody(request);
+          const data = await handleMarkWebinarAttendance({
+            store,
+            actor,
+            eventId: route.eventId,
+            body,
+            now,
+          });
+          return jsonResponse(data, 200, corsHeaders);
+        }
+        case 'EVENT_ATTENDANCE_IMPORT': {
+          const body = await readJsonBody(request);
+          const data = await handleImportWebinarAttendance({
+            store,
+            actor,
+            eventId: route.eventId,
+            body,
+            now,
+          });
+          return jsonResponse(data, 200, corsHeaders);
+        }
+        case 'EVENT_AUDIT_EXPORT': {
+          const body = await readJsonBody(request);
+          const data = await handleAuditExportAction({
+            store,
+            actor,
+            eventId: route.eventId,
+            body,
+            now,
+          });
+          return jsonResponse(data, 200, corsHeaders);
+        }
+        case 'ADMIN_VALIDATE_COORDINATORS': {
+          const body = await readJsonBody(request);
+          const data = await handleValidateEventCoordinators({
+            store,
+            actor,
+            body,
           });
           return jsonResponse(data, 200, corsHeaders);
         }

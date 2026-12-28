@@ -8,6 +8,7 @@ import type { QuizEvent, RegistrationRecord } from './types';
 export interface ParticipantQuizSummary extends QuizEvent {
   registrationCount: number;
   isRegistered: boolean;
+  isWaitlisted?: boolean;
   myRegistration: RegistrationRecord | null;
   mySessionStatus: 'IN_PROGRESS' | 'SUBMITTED' | 'AUTO_SUBMITTED' | null;
   resultsPublished: boolean;

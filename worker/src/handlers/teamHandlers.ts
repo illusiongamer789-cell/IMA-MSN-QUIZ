@@ -55,7 +55,7 @@ function projectPublicTeamMember(raw: TeamMemberRecord): TeamMemberRecord | null
   };
 }
 
-const PUBLIC_TEAM_CACHE_TTL_MS = 120_000;
+const PUBLIC_TEAM_CACHE_TTL_MS = 30_000;
 const teamListCache = new Map<string, { members: TeamMemberRecord[]; expiresAtMs: number }>();
 
 export function invalidateTeamCache(cacheKey?: string): void {
@@ -199,6 +199,30 @@ export async function handleSaveTeamMember(params: {
     manualOrder = hasManualOrder ? true : undefined;
   }
 
+  const cropsMatch = (a?: TeamMemberRecord['photoCrop'], b?: TeamMemberRecord['photoCrop']): boolean => {
+    const na = normalizePhotoCrop(a);
+    const nb = normalizePhotoCrop(b);
+    if (!na && !nb) return true;
+    if (!na || !nb) return false;
+    return na.x === nb.x && na.y === nb.y && na.zoom === nb.zoom;
+  };
+
+  if (
+    existingRecord &&
+    existingRecord.name === name &&
+    existingRecord.designation === designation &&
+    existingRecord.group === group &&
+    (existingRecord.photoUrl ?? '') === (resolvedPhotoUrl ?? '') &&
+    (existingRecord.fallbackPhotoUrl ?? '') === (resolvedFallbackUrl ?? '') &&
+    cropsMatch(existingRecord.photoCrop, resolvedPhotoCrop) &&
+    (existingRecord.state ?? '') === state &&
+    (existingRecord.college ?? '') === college &&
+    (existingRecord.bio ?? '') === bio
+  ) {
+    // No-op update: skip Firestore & audit writes completely to conserve quota.
+    return { member: projectPublicTeamMember(existingRecord) ?? existingRecord };
+  }
+
   const actorName = actor.user.fullName?.trim() || 'Administrator';
   const record: TeamMemberRecord = {
     id,
@@ -240,7 +264,7 @@ export async function handleSaveTeamMember(params: {
   ]);
   invalidateTeamCache();
 
-  return { member: record };
+  return { member: projectPublicTeamMember(record) ?? record };
 }
 
 export async function handleDeleteTeamMember(params: {
@@ -322,15 +346,19 @@ export async function handleReorderTeamMembers(params: {
     requestedIds.push(cleanId);
   }
 
-  const allSnaps = await store.queryCollection<TeamMemberRecord>('team_members', [], {
-    limit: 200,
-  });
-  const allMembers = allSnaps
-    .map((s) => s.data)
-    .filter((m): m is TeamMemberRecord => Boolean(m && typeof m.id === 'string'));
-
+  // Query strictly the target committee instead of scanning all team_members.
+  const groupSnaps = await store.queryCollection<TeamMemberRecord>(
+    'team_members',
+    [{ field: 'group', op: 'EQUAL', value: parsedGroup }],
+    { limit: 200 }
+  );
   const groupMembers = sortTeamMembersByHierarchy(
-    allMembers.filter((m) => (normalizeTeamGroup(m.group) ?? 'IMA_MSN') === parsedGroup)
+    groupSnaps
+      .map((s) => s.data)
+      .filter(
+        (m): m is TeamMemberRecord =>
+          Boolean(m && typeof m.id === 'string' && (normalizeTeamGroup(m.group) ?? 'IMA_MSN') === parsedGroup)
+      )
   );
   const groupMemberById = new Map(groupMembers.map((m) => [m.id, m]));
 
@@ -388,24 +416,27 @@ export async function handleReorderTeamMembers(params: {
     });
   }
 
-  ops.push(
-    buildAuditLogOp({
-      actorId: actor.uid,
-      actorName,
-      actorRole: actor.role,
-      action: 'TEAM_MEMBERS_REORDERED',
-      targetType: 'TEAM',
-      targetId: parsedGroup,
-      summary: `Reordered ${finalOrdered.length} member(s) in ${getTeamCommitteeMeta(parsedGroup).title}.`,
-      metadata: { group: parsedGroup, count: finalOrdered.length, changedCount: ops.length },
-      now,
-    })
-  );
+  // Skip Firestore batchWrite & audit log entirely when no order actually changed.
+  if (ops.length > 0) {
+    ops.push(
+      buildAuditLogOp({
+        actorId: actor.uid,
+        actorName,
+        actorRole: actor.role,
+        action: 'TEAM_MEMBERS_REORDERED',
+        targetType: 'TEAM',
+        targetId: parsedGroup,
+        summary: `Reordered ${finalOrdered.length} member(s) in ${getTeamCommitteeMeta(parsedGroup).title}.`,
+        metadata: { group: parsedGroup, count: finalOrdered.length, changedCount: ops.length },
+        now,
+      })
+    );
 
-  await store.batchWrite(ops);
-  invalidateTeamCache();
+    await store.batchWrite(ops);
+    invalidateTeamCache();
+  }
 
-  const projected = allMembers
+  const projected = finalOrdered
     .map((m) => updatedById.get(m.id) ?? m)
     .map((m) => projectPublicTeamMember(m))
     .filter((m): m is TeamMemberRecord => m !== null);

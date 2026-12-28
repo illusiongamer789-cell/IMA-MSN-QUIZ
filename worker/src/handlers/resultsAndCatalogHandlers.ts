@@ -4,6 +4,10 @@
 // result publication, and policy-gated answer-key disclosure.
 // ============================================================================
 
+import {
+  checkRegistrationWindow,
+  getEffectiveEventType,
+} from '../../../shared/events';
 import { evaluateIntegritySummary } from '../../../shared/integrity';
 import {
   CONSENT_CHECKBOX_LABEL,
@@ -25,6 +29,7 @@ import {
 } from '../../../shared/scoring';
 import type {
   EnrollmentConsentRecord,
+  EventType,
   ExaminationConfig,
   IntegrityEventRecord,
   LiveQuizSessionState,
@@ -66,83 +71,111 @@ export async function handleRegisterForQuiz(params: {
   quizId: string;
   body?: Record<string, unknown>;
   now?: number;
-}): Promise<{ registration: RegistrationRecord; consent: EnrollmentConsentRecord }> {
+}): Promise<{
+  registration: RegistrationRecord;
+  consent: EnrollmentConsentRecord | null;
+  waitlisted: boolean;
+}> {
   const { store, env, actor, quizId, body = {} } = params;
   const now = params.now ?? Date.now();
-  assertValidDocId(quizId, 'Quiz ID');
-
-  const rawConsent = body.consent;
-  if (!rawConsent || typeof rawConsent !== 'object' || Array.isArray(rawConsent)) {
-    throw new WorkerHttpError(
-      'You must read and accept the Examination Integrity & Fair-Play Notice and Terms & Conditions before registering.',
-      400
-    );
-  }
-  const consentPayload = rawConsent as Record<string, unknown>;
-  if (consentPayload.accepted !== true) {
-    throw new WorkerHttpError(
-      'Explicit consent acceptance is required prior to quiz registration.',
-      400
-    );
-  }
-
-  const submittedVersion =
-    typeof consentPayload.policyVersion === 'string' ? consentPayload.policyVersion.trim() : '';
-  if (!submittedVersion || submittedVersion !== CURRENT_INTEGRITY_POLICY_VERSION) {
-    throw new WorkerHttpError(
-      'Your examination integrity policy notice is outdated or missing. Please review the latest notice and try again.',
-      409
-    );
-  }
-
-  const submittedHash =
-    typeof consentPayload.policyContentHash === 'string'
-      ? consentPayload.policyContentHash.trim()
-      : '';
+  assertValidDocId(quizId, 'Event ID');
 
   const regId = `${quizId}_${actor.uid}`;
-  const { registration, consent } = await store.runTransaction(async (tx) => {
-    const [quizSnap, existingRegSnap, profileSnap] = await Promise.all([
+  const { registration, consent, waitlisted } = await store.runTransaction(async (tx) => {
+    const [quizSnap, existingRegSnap, existingConsentSnap, profileSnap] = await Promise.all([
       tx.getDoc<QuizEvent>(`quizzes/${quizId}`),
       tx.getDoc<RegistrationRecord>(`registrations/${regId}`),
+      tx.getDoc<EnrollmentConsentRecord>(`enrollment_consents/${regId}`),
       tx.getDoc<ParticipantProfile>(`participants/${actor.uid}`),
     ]);
 
     if (!quizSnap) {
-      throw new WorkerHttpError('Quiz event not found.', 404);
+      throw new WorkerHttpError('Event not found.', 404);
     }
     const quiz = quizSnap.data;
-    if (!['PUBLISHED', 'READY', 'LIVE'].includes(quiz.status) || !quiz.registrationOpen) {
-      throw new WorkerHttpError('Registrations are currently closed for this quiz event.', 400);
-    }
-
-    if (existingRegSnap && existingRegSnap.data.status === 'REGISTERED') {
-      throw new WorkerHttpError('You are already registered for this examination.', 409);
-    }
-
-    const expectedHash = await computePolicyContentHash(quiz.termsAndConditions);
-    if (!submittedHash || submittedHash !== expectedHash) {
+    const eventType: EventType = getEffectiveEventType(quiz);
+    const windowCheck = checkRegistrationWindow(quiz, now);
+    if (!windowCheck.open) {
       throw new WorkerHttpError(
-        'Examination integrity notice or Terms & Conditions have changed. Please review the updated disclosure before confirming registration.',
-        409
-      );
-    }
-
-    const currentCount = typeof quiz.registeredCount === 'number' ? quiz.registeredCount : 0;
-    if (
-      typeof quiz.participantCapacity === 'number' &&
-      quiz.participantCapacity > 0 &&
-      currentCount >= quiz.participantCapacity
-    ) {
-      throw new WorkerHttpError(
-        'This examination has reached its maximum participant capacity.',
+        windowCheck.reason || 'Registrations are currently closed for this event.',
         400
       );
     }
 
+    if (existingRegSnap?.data.status === 'REGISTERED') {
+      throw new WorkerHttpError('You are already registered for this event.', 409);
+    }
+    if (existingRegSnap?.data.status === 'WAITLISTED') {
+      throw new WorkerHttpError('You are already on the waitlist for this event.', 409);
+    }
+
+    // Examination integrity consent is REQUIRED ONLY for Quiz events.
+    let expectedHash = '';
+    if (eventType === 'QUIZ') {
+      const rawConsent = body.consent;
+      if (!rawConsent || typeof rawConsent !== 'object' || Array.isArray(rawConsent)) {
+        throw new WorkerHttpError(
+          'You must read and accept the Examination Integrity & Fair-Play Notice and Terms & Conditions before registering.',
+          400
+        );
+      }
+      const consentPayload = rawConsent as Record<string, unknown>;
+      if (consentPayload.accepted !== true) {
+        throw new WorkerHttpError(
+          'Explicit consent acceptance is required prior to quiz registration.',
+          400
+        );
+      }
+
+      const submittedVersion =
+        typeof consentPayload.policyVersion === 'string'
+          ? consentPayload.policyVersion.trim()
+          : '';
+      if (!submittedVersion || submittedVersion !== CURRENT_INTEGRITY_POLICY_VERSION) {
+        throw new WorkerHttpError(
+          'Your examination integrity policy notice is outdated or missing. Please review the latest notice and try again.',
+          409
+        );
+      }
+
+      const submittedHash =
+        typeof consentPayload.policyContentHash === 'string'
+          ? consentPayload.policyContentHash.trim()
+          : '';
+      expectedHash = await computePolicyContentHash(quiz.termsAndConditions);
+      if (!submittedHash || submittedHash !== expectedHash) {
+        throw new WorkerHttpError(
+          'Examination integrity notice or Terms & Conditions have changed. Please review the updated disclosure before confirming registration.',
+          409
+        );
+      }
+    }
+
+    const currentCount = typeof quiz.registeredCount === 'number' ? quiz.registeredCount : 0;
+    const currentWaitlisted = typeof quiz.waitlistedCount === 'number' ? quiz.waitlistedCount : 0;
+    const isAtCapacity =
+      typeof quiz.participantCapacity === 'number' &&
+      quiz.participantCapacity > 0 &&
+      currentCount >= quiz.participantCapacity;
+
+    let status: RegistrationRecord['status'] = 'REGISTERED';
+    let waitlistPosition: number | undefined;
+
+    if (isAtCapacity) {
+      if (quiz.waitlistEnabled === true) {
+        status = 'WAITLISTED';
+        waitlistPosition = currentWaitlisted + 1;
+      } else {
+        throw new WorkerHttpError(
+          'This event has reached its maximum participant capacity.',
+          400
+        );
+      }
+    }
+
     if (!profileSnap) {
       throw new WorkerHttpError(
-        'Please complete your Participant Profile before registering for an examination.',
+        'Please complete your Participant Profile before registering for an event.',
         400
       );
     }
@@ -183,21 +216,25 @@ export async function handleRegisterForQuiz(params: {
       regMobileFields = { mobileLast4: profile.mobileLast4 };
     }
 
-    const consentRecord: EnrollmentConsentRecord = {
-      id: regId,
-      quizId,
-      userId: actor.uid,
-      participantId: profile.participantId,
-      policyVersion: CURRENT_INTEGRITY_POLICY_VERSION,
-      policyContentHash: expectedHash,
-      accepted: true,
-      acceptedAt: now,
-      declarationText: CONSENT_CHECKBOX_LABEL,
-    };
+    const consentRecord: EnrollmentConsentRecord | null =
+      eventType === 'QUIZ'
+        ? {
+            id: regId,
+            quizId,
+            userId: actor.uid,
+            participantId: profile.participantId,
+            policyVersion: CURRENT_INTEGRITY_POLICY_VERSION,
+            policyContentHash: expectedHash,
+            accepted: true,
+            acceptedAt: now,
+            declarationText: CONSENT_CHECKBOX_LABEL,
+          }
+        : null;
 
     const record: RegistrationRecord = {
       id: regId,
       quizId,
+      eventType,
       userId: actor.uid,
       participantId: profile.participantId,
       fullName: profile.fullName,
@@ -207,19 +244,26 @@ export async function handleRegisterForQuiz(params: {
       batchYear: profile.batchYear,
       state: profile.state,
       ...(profile.studentId ? { studentId: profile.studentId } : {}),
-      status: 'REGISTERED',
+      status,
+      ...(waitlistPosition !== undefined ? { waitlistPosition } : {}),
       registeredAt: now,
-      consentId: regId,
-      consentPolicyVersion: CURRENT_INTEGRITY_POLICY_VERSION,
-      consentPolicyHash: expectedHash,
-      consentAcceptedAt: now,
+      ...(consentRecord
+        ? {
+            consentId: regId,
+            consentPolicyVersion: CURRENT_INTEGRITY_POLICY_VERSION,
+            consentPolicyHash: expectedHash,
+            consentAcceptedAt: now,
+          }
+        : {}),
     };
 
-    tx.set(
-      `enrollment_consents/${regId}`,
-      stripUndefined(consentRecord) as unknown as Record<string, unknown>,
-      { exists: false }
-    );
+    if (consentRecord) {
+      tx.set(
+        `enrollment_consents/${regId}`,
+        stripUndefined(consentRecord) as unknown as Record<string, unknown>,
+        existingConsentSnap ? { updateTime: existingConsentSnap.updateTime } : { exists: false }
+      );
+    }
     tx.set(
       `registrations/${regId}`,
       stripUndefined({ ...record, uid: actor.uid }) as Record<string, unknown>,
@@ -227,28 +271,36 @@ export async function handleRegisterForQuiz(params: {
     );
     tx.patch(
       `quizzes/${quizId}`,
-      {
-        registeredCount: currentCount + 1,
-        updatedAt: now,
-      },
+      status === 'WAITLISTED'
+        ? {
+            waitlistedCount: currentWaitlisted + 1,
+            updatedAt: now,
+          }
+        : {
+            registeredCount: currentCount + 1,
+            updatedAt: now,
+          },
       { updateTime: quizSnap.updateTime }
     );
-    const participantCounterPatch = buildParticipantCounterPatch(profile, 'registrationCount', 1);
-    if (Object.keys(participantCounterPatch).length > 0) {
-      tx.patch(
-        `participants/${actor.uid}`,
-        {
-          ...participantCounterPatch,
-          updatedAt: now,
-        },
-        { updateTime: profileSnap.updateTime }
-      );
+
+    if (status === 'REGISTERED') {
+      const participantCounterPatch = buildParticipantCounterPatch(profile, 'registrationCount', 1);
+      if (Object.keys(participantCounterPatch).length > 0) {
+        tx.patch(
+          `participants/${actor.uid}`,
+          {
+            ...participantCounterPatch,
+            updatedAt: now,
+          },
+          { updateTime: profileSnap.updateTime }
+        );
+      }
     }
 
-    return { registration: record, consent: consentRecord };
+    return { registration: record, consent: consentRecord, waitlisted: status === 'WAITLISTED' };
   });
 
-  return { registration, consent };
+  return { registration, consent, waitlisted };
 }
 
 export async function handleControlQuiz(params: {

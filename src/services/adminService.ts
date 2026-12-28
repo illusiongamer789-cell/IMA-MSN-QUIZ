@@ -29,6 +29,10 @@ import {
   type WriteBatch,
 } from 'firebase/firestore';
 import { generateCsv } from '../../shared/csv';
+import {
+  getEffectiveEventType,
+  sanitizeCoordinatorDirectory,
+} from '../../shared/events';
 import { parseAndValidateFlyerUrl } from '../../shared/flyerUrl';
 import { DEFAULT_INTEGRITY_POLICY } from '../../shared/integrity';
 import { getIntegrityPolicyForSecurityMode } from '../../shared/integrity';
@@ -41,9 +45,11 @@ import type {
   AdminUserDirectoryEntry,
   AdminUsersPageResponse,
   AuditLogRecord,
+  EventType,
   ExaminationConfig,
   ExaminationSecurityMode,
   FlyerMetadata,
+  OfflineEventConfig,
   PaginatedResponse,
   ParticipantProfile,
   PublicUser,
@@ -55,6 +61,7 @@ import type {
   UserDirectoryCounts,
   UserRecord,
   UserRole,
+  WebinarConfig,
 } from '../../shared/types';
 import { ApiError, triggerCsvDownload } from '../lib/api';
 import { handleFirestoreError, OperationType } from '../lib/firebase';
@@ -759,7 +766,7 @@ export async function banOrUnbanAdminUser(
       ...(banned && reason?.trim() ? { reason: reason.trim() } : {}),
     }
   );
-  invalidateCache(ADMIN_USER_COUNTS_KEY);
+  invalidateCache('admin:');
   return result;
 }
 
@@ -941,8 +948,107 @@ export async function createQuizEvent(
       ? body.securityMode
       : 'ENHANCED';
 
+  const eventType: EventType =
+    body.eventType === 'WEBINAR' || body.eventType === 'OFFLINE' ? body.eventType : 'QUIZ';
+
+  const quizCoordinatorIds = Array.isArray(body.quizCoordinatorIds)
+    ? body.quizCoordinatorIds.filter((id): id is string => typeof id === 'string' && id.trim().length > 0)
+    : [];
+
+  const coordinatorDirectory = sanitizeCoordinatorDirectory(body.coordinatorDirectory);
+
+  const webinarConfig: WebinarConfig | undefined =
+    eventType === 'WEBINAR' && body.webinarConfig && typeof body.webinarConfig === 'object'
+      ? {
+          platform:
+            (body.webinarConfig as Record<string, unknown>).platform === 'YOUTUBE_LIVE' ||
+            (body.webinarConfig as Record<string, unknown>).platform === 'OTHER'
+              ? ((body.webinarConfig as Record<string, unknown>).platform as WebinarConfig['platform'])
+              : 'ZOOM',
+          date:
+            typeof (body.webinarConfig as Record<string, unknown>).date === 'string'
+              ? ((body.webinarConfig as Record<string, unknown>).date as string).trim()
+              : '',
+          startTime:
+            typeof (body.webinarConfig as Record<string, unknown>).startTime === 'string'
+              ? ((body.webinarConfig as Record<string, unknown>).startTime as string).trim()
+              : '',
+          endTime:
+            typeof (body.webinarConfig as Record<string, unknown>).endTime === 'string'
+              ? ((body.webinarConfig as Record<string, unknown>).endTime as string).trim()
+              : '',
+          hostIds: Array.isArray((body.webinarConfig as Record<string, unknown>).hostIds)
+            ? ((body.webinarConfig as Record<string, unknown>).hostIds as unknown[]).filter(
+                (v): v is string => typeof v === 'string' && v.trim().length > 0
+              )
+            : [],
+          speakerIds: Array.isArray((body.webinarConfig as Record<string, unknown>).speakerIds)
+            ? ((body.webinarConfig as Record<string, unknown>).speakerIds as unknown[]).filter(
+                (v): v is string => typeof v === 'string' && v.trim().length > 0
+              )
+            : [],
+          coordinatorIds: Array.isArray((body.webinarConfig as Record<string, unknown>).coordinatorIds)
+            ? ((body.webinarConfig as Record<string, unknown>).coordinatorIds as unknown[]).filter(
+                (v): v is string => typeof v === 'string' && v.trim().length > 0
+              )
+            : [],
+          hasProtectedJoinUrl: false,
+        }
+      : undefined;
+
+  const offlineConfig: OfflineEventConfig | undefined =
+    eventType === 'OFFLINE' && body.offlineConfig && typeof body.offlineConfig === 'object'
+      ? {
+          date:
+            typeof (body.offlineConfig as Record<string, unknown>).date === 'string'
+              ? ((body.offlineConfig as Record<string, unknown>).date as string).trim()
+              : '',
+          startTime:
+            typeof (body.offlineConfig as Record<string, unknown>).startTime === 'string'
+              ? ((body.offlineConfig as Record<string, unknown>).startTime as string).trim()
+              : '',
+          endTime:
+            typeof (body.offlineConfig as Record<string, unknown>).endTime === 'string'
+              ? ((body.offlineConfig as Record<string, unknown>).endTime as string).trim()
+              : '',
+          venueName:
+            typeof (body.offlineConfig as Record<string, unknown>).venueName === 'string'
+              ? ((body.offlineConfig as Record<string, unknown>).venueName as string).trim()
+              : '',
+          venueAddress:
+            typeof (body.offlineConfig as Record<string, unknown>).venueAddress === 'string'
+              ? ((body.offlineConfig as Record<string, unknown>).venueAddress as string).trim()
+              : '',
+          city:
+            typeof (body.offlineConfig as Record<string, unknown>).city === 'string'
+              ? ((body.offlineConfig as Record<string, unknown>).city as string).trim()
+              : '',
+          state:
+            typeof (body.offlineConfig as Record<string, unknown>).state === 'string'
+              ? ((body.offlineConfig as Record<string, unknown>).state as string).trim()
+              : '',
+          ...(typeof (body.offlineConfig as Record<string, unknown>).participationFee === 'string' &&
+          ((body.offlineConfig as Record<string, unknown>).participationFee as string).trim()
+            ? {
+                participationFee: (
+                  (body.offlineConfig as Record<string, unknown>).participationFee as string
+                ).trim(),
+              }
+            : {}),
+          coordinatorIds: Array.isArray((body.offlineConfig as Record<string, unknown>).coordinatorIds)
+            ? ((body.offlineConfig as Record<string, unknown>).coordinatorIds as unknown[]).filter(
+                (v): v is string => typeof v === 'string' && v.trim().length > 0
+              )
+            : [],
+        }
+      : undefined;
+
+  const stateScope = typeof body.stateScope === 'string' ? body.stateScope.trim() : '';
+  const collegeScope = typeof body.collegeScope === 'string' ? body.collegeScope.trim() : '';
+
   const quiz: QuizEvent = {
-    id: genId('quiz'),
+    id: genId(eventType === 'WEBINAR' ? 'web' : eventType === 'OFFLINE' ? 'evt' : 'quiz'),
+    eventType,
     title,
     shortDescription: typeof body.shortDescription === 'string' ? body.shortDescription.trim() : '',
     detailedDescription:
@@ -951,11 +1057,13 @@ export async function createQuizEvent(
       typeof body.organizingCommittee === 'string' && body.organizingCommittee.trim()
         ? body.organizingCommittee.trim()
         : 'IMA MSN National Council 2026',
-    category: typeof body.category === 'string' ? body.category.trim() : 'General Medical Quiz',
+    category: typeof body.category === 'string' ? body.category.trim() : 'General Medicine',
     competitionScope:
       body.competitionScope === 'STATE_LEVEL' || body.competitionScope === 'INTERCOLLEGE'
         ? body.competitionScope
         : 'NATIONAL_COUNCIL',
+    ...(stateScope ? { stateScope } : {}),
+    ...(collegeScope ? { collegeScope } : {}),
     eligibilityCriteria:
       typeof body.eligibilityCriteria === 'string' ? body.eligibilityCriteria.trim() : '',
     targetAudience: typeof body.targetAudience === 'string' ? body.targetAudience.trim() : '',
@@ -972,6 +1080,8 @@ export async function createQuizEvent(
     durationMinutes,
     participantCapacity,
     registeredCount: 0,
+    waitlistEnabled: body.waitlistEnabled === true,
+    waitlistedCount: 0,
     questionCount: 0,
     activeSessionCount: 0,
     submittedSessionCount: 0,
@@ -981,13 +1091,19 @@ export async function createQuizEvent(
     instructions:
       typeof body.instructions === 'string' && body.instructions.trim()
         ? body.instructions.trim()
-        : 'Read every question carefully. Keep the examination window in fullscreen and do not switch tabs during the test.',
+        : eventType === 'QUIZ'
+          ? 'Read every question carefully. Keep the examination window in fullscreen and do not switch tabs during the test.'
+          : 'Please review the event details carefully and arrive/join on time.',
     termsAndConditions:
       typeof body.termsAndConditions === 'string' ? body.termsAndConditions.trim() : '',
     flyer,
     status: initialStatus,
     resultApprovalStatus: 'NOT_PREPARED',
     assignedQuizMasterIds: assignedIds,
+    quizCoordinatorIds,
+    coordinatorDirectory,
+    ...(webinarConfig ? { webinarConfig } : {}),
+    ...(offlineConfig ? { offlineConfig } : {}),
     config: createDefaultExamConfig(durationMinutes, requestedSecurityMode),
     startedAt: null,
     pausedAt: null,
@@ -1007,7 +1123,7 @@ export async function createQuizEvent(
       action: 'QUIZ_CREATED',
       targetType: 'QUIZ',
       targetId: quiz.id,
-      summary: `Created quiz event "${quiz.title}" (${quiz.status})`,
+      summary: `Created ${eventType.toLowerCase()} event "${quiz.title}" (${quiz.status})`,
       timestamp: now,
     });
     batch.set(createdAudit.ref, createdAudit.data);
@@ -1109,8 +1225,113 @@ export async function updateQuizEvent(
       ? (body.status as QuizStatus)
       : quiz.status;
 
+  const nextEventType: EventType =
+    body.eventType === 'QUIZ' || body.eventType === 'WEBINAR' || body.eventType === 'OFFLINE'
+      ? body.eventType
+      : getEffectiveEventType(quiz);
+
+  const nextStateScope =
+    typeof body.stateScope === 'string' ? body.stateScope.trim() : quiz.stateScope ?? '';
+  const nextCollegeScope =
+    typeof body.collegeScope === 'string' ? body.collegeScope.trim() : quiz.collegeScope ?? '';
+  const nextQuizCoordinatorIds = Array.isArray(body.quizCoordinatorIds)
+    ? body.quizCoordinatorIds.filter((id): id is string => typeof id === 'string' && id.trim().length > 0)
+    : quiz.quizCoordinatorIds ?? [];
+  const nextCoordinatorDirectory = Array.isArray(body.coordinatorDirectory)
+    ? sanitizeCoordinatorDirectory(body.coordinatorDirectory)
+    : quiz.coordinatorDirectory ?? [];
+
+  const nextWebinarConfig: WebinarConfig | undefined =
+    nextEventType === 'WEBINAR' && body.webinarConfig && typeof body.webinarConfig === 'object'
+      ? {
+          platform:
+            (body.webinarConfig as Record<string, unknown>).platform === 'YOUTUBE_LIVE' ||
+            (body.webinarConfig as Record<string, unknown>).platform === 'OTHER' ||
+            (body.webinarConfig as Record<string, unknown>).platform === 'ZOOM'
+              ? ((body.webinarConfig as Record<string, unknown>).platform as WebinarConfig['platform'])
+              : quiz.webinarConfig?.platform ?? 'ZOOM',
+          date:
+            typeof (body.webinarConfig as Record<string, unknown>).date === 'string'
+              ? ((body.webinarConfig as Record<string, unknown>).date as string).trim()
+              : quiz.webinarConfig?.date ?? '',
+          startTime:
+            typeof (body.webinarConfig as Record<string, unknown>).startTime === 'string'
+              ? ((body.webinarConfig as Record<string, unknown>).startTime as string).trim()
+              : quiz.webinarConfig?.startTime ?? '',
+          endTime:
+            typeof (body.webinarConfig as Record<string, unknown>).endTime === 'string'
+              ? ((body.webinarConfig as Record<string, unknown>).endTime as string).trim()
+              : quiz.webinarConfig?.endTime ?? '',
+          hostIds: Array.isArray((body.webinarConfig as Record<string, unknown>).hostIds)
+            ? ((body.webinarConfig as Record<string, unknown>).hostIds as unknown[]).filter(
+                (v): v is string => typeof v === 'string' && v.trim().length > 0
+              )
+            : quiz.webinarConfig?.hostIds ?? [],
+          speakerIds: Array.isArray((body.webinarConfig as Record<string, unknown>).speakerIds)
+            ? ((body.webinarConfig as Record<string, unknown>).speakerIds as unknown[]).filter(
+                (v): v is string => typeof v === 'string' && v.trim().length > 0
+              )
+            : quiz.webinarConfig?.speakerIds ?? [],
+          coordinatorIds: Array.isArray((body.webinarConfig as Record<string, unknown>).coordinatorIds)
+            ? ((body.webinarConfig as Record<string, unknown>).coordinatorIds as unknown[]).filter(
+                (v): v is string => typeof v === 'string' && v.trim().length > 0
+              )
+            : quiz.webinarConfig?.coordinatorIds ?? [],
+          hasProtectedJoinUrl: quiz.webinarConfig?.hasProtectedJoinUrl ?? false,
+        }
+      : quiz.webinarConfig;
+
+  const nextOfflineConfig: OfflineEventConfig | undefined =
+    nextEventType === 'OFFLINE' && body.offlineConfig && typeof body.offlineConfig === 'object'
+      ? {
+          date:
+            typeof (body.offlineConfig as Record<string, unknown>).date === 'string'
+              ? ((body.offlineConfig as Record<string, unknown>).date as string).trim()
+              : quiz.offlineConfig?.date ?? '',
+          startTime:
+            typeof (body.offlineConfig as Record<string, unknown>).startTime === 'string'
+              ? ((body.offlineConfig as Record<string, unknown>).startTime as string).trim()
+              : quiz.offlineConfig?.startTime ?? '',
+          endTime:
+            typeof (body.offlineConfig as Record<string, unknown>).endTime === 'string'
+              ? ((body.offlineConfig as Record<string, unknown>).endTime as string).trim()
+              : quiz.offlineConfig?.endTime ?? '',
+          venueName:
+            typeof (body.offlineConfig as Record<string, unknown>).venueName === 'string'
+              ? ((body.offlineConfig as Record<string, unknown>).venueName as string).trim()
+              : quiz.offlineConfig?.venueName ?? '',
+          venueAddress:
+            typeof (body.offlineConfig as Record<string, unknown>).venueAddress === 'string'
+              ? ((body.offlineConfig as Record<string, unknown>).venueAddress as string).trim()
+              : quiz.offlineConfig?.venueAddress ?? '',
+          city:
+            typeof (body.offlineConfig as Record<string, unknown>).city === 'string'
+              ? ((body.offlineConfig as Record<string, unknown>).city as string).trim()
+              : quiz.offlineConfig?.city ?? '',
+          state:
+            typeof (body.offlineConfig as Record<string, unknown>).state === 'string'
+              ? ((body.offlineConfig as Record<string, unknown>).state as string).trim()
+              : quiz.offlineConfig?.state ?? '',
+          ...(typeof (body.offlineConfig as Record<string, unknown>).participationFee === 'string'
+            ? {
+                participationFee: (
+                  (body.offlineConfig as Record<string, unknown>).participationFee as string
+                ).trim(),
+              }
+            : quiz.offlineConfig?.participationFee
+              ? { participationFee: quiz.offlineConfig.participationFee }
+              : {}),
+          coordinatorIds: Array.isArray((body.offlineConfig as Record<string, unknown>).coordinatorIds)
+            ? ((body.offlineConfig as Record<string, unknown>).coordinatorIds as unknown[]).filter(
+                (v): v is string => typeof v === 'string' && v.trim().length > 0
+              )
+            : quiz.offlineConfig?.coordinatorIds ?? [],
+        }
+      : quiz.offlineConfig;
+
   const updated: QuizEvent = {
     ...quiz,
+    eventType: nextEventType,
     title:
       typeof body.title === 'string' && body.title.trim().length >= 3
         ? body.title.trim()
@@ -1134,6 +1355,8 @@ export async function updateQuizEvent(
       body.competitionScope === 'NATIONAL_COUNCIL'
         ? body.competitionScope
         : quiz.competitionScope,
+    ...(nextStateScope ? { stateScope: nextStateScope } : { stateScope: undefined }),
+    ...(nextCollegeScope ? { collegeScope: nextCollegeScope } : { collegeScope: undefined }),
     eligibilityCriteria:
       typeof body.eligibilityCriteria === 'string'
         ? body.eligibilityCriteria.trim()
@@ -1165,6 +1388,8 @@ export async function updateQuizEvent(
       body.participantCapacity !== undefined && Number(body.participantCapacity) > 0
         ? Math.floor(Number(body.participantCapacity))
         : quiz.participantCapacity,
+    waitlistEnabled:
+      typeof body.waitlistEnabled === 'boolean' ? body.waitlistEnabled : quiz.waitlistEnabled,
     contactName: typeof body.contactName === 'string' ? body.contactName.trim() : quiz.contactName,
     contactEmail:
       typeof body.contactEmail === 'string' ? body.contactEmail.trim() : quiz.contactEmail,
@@ -1178,6 +1403,13 @@ export async function updateQuizEvent(
         : quiz.termsAndConditions,
     flyer: nextFlyer,
     status: nextStatus,
+    assignedQuizMasterIds: Array.isArray(body.assignedQuizMasterIds)
+      ? body.assignedQuizMasterIds.filter((id): id is string => typeof id === 'string')
+      : quiz.assignedQuizMasterIds,
+    quizCoordinatorIds: nextQuizCoordinatorIds,
+    coordinatorDirectory: nextCoordinatorDirectory,
+    ...(nextWebinarConfig ? { webinarConfig: nextWebinarConfig } : {}),
+    ...(nextOfflineConfig ? { offlineConfig: nextOfflineConfig } : {}),
     config: (() => {
       const requestedMode: ExaminationSecurityMode =
         body.securityMode === 'STANDARD' ||

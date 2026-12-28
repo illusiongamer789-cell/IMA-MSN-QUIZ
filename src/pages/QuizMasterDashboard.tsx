@@ -28,9 +28,9 @@ import type {
 import { useAuth } from '../context/AuthContext';
 import { getRouteForRole, type AppRoute } from '../hooks/useRouter';
 import { ApiError } from '../lib/api';
+import { exportQuizResultsXlsx } from '../services/eventService';
 import {
   controlQuiz,
-  exportQuizResultsCsv,
   getQuizWorkspace,
   listAssignedQuizzes,
   prepareQuizResults,
@@ -338,12 +338,12 @@ export function QuizMasterDashboard({ onNavigate }: QuizMasterDashboardProps) {
     if (!workspace) return;
     setExportingCsv(true);
     try {
-      await exportQuizResultsCsv(workspace.quiz.id, user);
-      showFeedback('success', 'Rank-wise results CSV exported successfully.');
+      await exportQuizResultsXlsx(workspace.quiz.id, user);
+      showFeedback('success', 'Quiz Results Excel (.xlsx) workbook exported successfully.');
     } catch (err) {
       showFeedback(
         'error',
-        err instanceof ApiError || err instanceof Error ? err.message : 'CSV export failed.'
+        err instanceof ApiError || err instanceof Error ? err.message : 'Excel export failed.'
       );
     } finally {
       setExportingCsv(false);
@@ -1231,7 +1231,7 @@ export function QuizMasterDashboard({ onNavigate }: QuizMasterDashboardProps) {
                             className="inline-flex min-h-[40px] items-center gap-1.5 rounded-sm border border-[#0F766E]/45 dark:border-[#66D6CB]/50 bg-white dark:bg-[#172329] px-3.5 text-xs font-semibold text-[#0F766E] dark:text-[#66D6CB] hover:bg-[#0F766E]/10 dark:hover:bg-[#66D6CB]/10 disabled:opacity-60 transition-colors"
                           >
                             <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                            {exportingCsv ? 'Exporting...' : 'Export CSV'}
+                            {exportingCsv ? 'Exporting...' : 'Export Results (.xlsx)'}
                           </button>
                         )}
                       </div>
@@ -1328,7 +1328,7 @@ export function QuizMasterDashboard({ onNavigate }: QuizMasterDashboardProps) {
                             className="inline-flex min-h-[38px] items-center gap-1.5 rounded-sm bg-[#66D6CB] px-4 text-xs font-semibold text-[#111B20] hover:bg-[#B9D96B] disabled:opacity-60 transition-colors"
                           >
                             <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                            {exportingCsv ? 'Exporting CSV...' : 'Export rank-wise CSV'}
+                            {exportingCsv ? 'Exporting Excel...' : 'Export Results (.xlsx)'}
                           </button>
                         </div>
                       )}

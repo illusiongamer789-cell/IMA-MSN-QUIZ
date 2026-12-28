@@ -4,12 +4,15 @@ import {
   CheckCircle2,
   Download,
   Edit3,
+  FileSpreadsheet,
   Plus,
   Search,
   Trash2,
   UserPlus,
+  Users,
   XCircle,
 } from 'lucide-react';
+import { getEffectiveEventType, getEventLevelLabel, getEventTypeLabel } from '../../shared/events';
 import { formatMaskedMobile } from '../../shared/mobilePii';
 import type {
   AdminOverviewStats,
@@ -35,7 +38,6 @@ import {
   createQuizEvent,
   decideAdminQuizReport,
   deleteQuizEvent,
-  exportAdminRegistrationsCsv,
   getAdminOverviewStats,
   listAdminAuditLogsPage,
   listAdminQuizReportsPage,
@@ -46,16 +48,21 @@ import {
   updateQuizEvent,
 } from '../services/adminService';
 import {
+  exportEventRegistrationsXlsx,
+  exportQuizResultsXlsx,
+  saveWebinarJoinLink,
+} from '../services/eventService';
+import {
   exportIntegrityReportCsv,
   listAdminIntegritySummariesPage,
 } from '../services/integrityService';
-import { exportQuizResultsCsv } from '../services/quizCatalogService';
 import { AppealsManagementPanel } from '../components/admin/AppealsManagementPanel';
 import { ContactInquiriesPanel } from '../components/admin/ContactInquiriesPanel';
 import { EventFormModal } from '../components/admin/EventFormModal';
 import { IntegritySessionDrawer } from '../components/admin/IntegritySessionDrawer';
 import { TeamManagementPanel } from '../components/admin/TeamManagementPanel';
 import { UserManagementSection } from '../components/admin/UserManagementSection';
+import { WebinarAttendancePanel } from '../components/admin/WebinarAttendancePanel';
 import { EmptyState } from '../components/common/EmptyState';
 import { FlyerImage } from '../components/common/FlyerImage';
 
@@ -132,6 +139,7 @@ export function AdminDashboard({ onNavigate }: AdminDashboardProps) {
 
   const [eventModalOpen, setEventModalOpen] = useState(false);
   const [editingQuiz, setEditingQuiz] = useState<QuizEvent | null>(null);
+  const [attendanceEvent, setAttendanceEvent] = useState<QuizEvent | null>(null);
   const [regSearch, setRegSearch] = useState('');
   const [regQuizFilter, setRegQuizFilter] = useState('');
   const [integrityQuizFilter, setIntegrityQuizFilter] = useState('');
@@ -484,19 +492,26 @@ export function AdminDashboard({ onNavigate }: AdminDashboardProps) {
   }
 
   const handleSaveQuiz = async (payload: Record<string, unknown>, existingId?: string) => {
+    const rawJoinUrl =
+      typeof payload.webinarJoinUrl === 'string' ? payload.webinarJoinUrl.trim() : '';
+    let savedEventId = existingId;
     if (existingId) {
       await updateQuizEvent(existingId, payload, user);
-      if (Array.isArray(payload.assignedQuizMasterIds)) {
+      if (getEffectiveEventType(payload as unknown as QuizEvent) === 'QUIZ' && Array.isArray(payload.assignedQuizMasterIds)) {
         await assignQuizMasters(
           existingId,
           payload.assignedQuizMasterIds as string[],
           user
         );
       }
-      setBanner({ type: 'success', text: 'Quiz event updated successfully.' });
+      setBanner({ type: 'success', text: 'Event updated successfully.' });
     } else {
-      await createQuizEvent(payload, user);
-      setBanner({ type: 'success', text: 'Quiz event created successfully.' });
+      const created = await createQuizEvent(payload, user);
+      savedEventId = created.id;
+      setBanner({ type: 'success', text: 'Event created successfully.' });
+    }
+    if (savedEventId && payload.eventType === 'WEBINAR' && rawJoinUrl) {
+      await saveWebinarJoinLink(savedEventId, rawJoinUrl);
     }
     await Promise.all([loadAllData(), refreshStatus()]);
   };
@@ -584,17 +599,24 @@ export function AdminDashboard({ onNavigate }: AdminDashboardProps) {
     }
   };
 
-  const handleExportCsv = async (includeFullMobile = false) => {
+  const handleExportRegistrations = async (includeFullMobile = false, eventId?: string) => {
     try {
-      await exportAdminRegistrationsCsv(regQuizFilter || undefined, { includeFullMobile });
+      await exportEventRegistrationsXlsx({
+        eventId: eventId || regQuizFilter || undefined,
+        actor: user,
+        includeFullMobile,
+      });
       setBanner({
         type: 'success',
         text: includeFullMobile
-          ? 'Registrations exported with decrypted mobile numbers (audit logged).'
-          : 'Registrations exported to CSV (mobile numbers masked).',
+          ? 'Registrations Excel (.xlsx) exported with full mobile numbers (audit logged).'
+          : 'Registrations Excel (.xlsx) exported (mobile numbers masked).',
       });
     } catch (err) {
-      setBanner({ type: 'error', text: err instanceof Error ? err.message : 'CSV export failed.' });
+      setBanner({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Registrations export failed.',
+      });
     }
   };
 
@@ -710,7 +732,7 @@ export function AdminDashboard({ onNavigate }: AdminDashboardProps) {
               className="inline-flex min-h-[42px] items-center gap-2 rounded-sm bg-[#B9D96B] px-4 text-sm font-semibold text-[#111B20] hover:bg-[#66D6CB] transition-colors whitespace-nowrap"
             >
               <Plus className="h-4 w-4" aria-hidden="true" />
-              Create quiz event
+              Create Event
             </button>
           </div>
         </div>
@@ -832,9 +854,9 @@ export function AdminDashboard({ onNavigate }: AdminDashboardProps) {
 
           {quizzes.length === 0 ? (
             <EmptyState
-              title="No quizzes created yet"
-              description="Create your first IMA MSN National Council 2026 quiz event, attach an external flyer link, and assign a Quiz Master to begin."
-              actionLabel="Create First Quiz Event"
+              title="No events created yet"
+              description="Create your first IMA MSN National Council 2026 event (Quiz, Webinar, or Offline Event) to begin."
+              actionLabel="Create Event"
               onAction={() => {
                 setEditingQuiz(null);
                 setEventModalOpen(true);
@@ -891,9 +913,9 @@ export function AdminDashboard({ onNavigate }: AdminDashboardProps) {
         <section className="space-y-4">
           {quizzes.length === 0 ? (
             <EmptyState
-              title="No quizzes created yet"
-              description="Start by creating a draft or published quiz event with eligibility criteria, schedule, and an optional Google Drive or HTTPS flyer link."
-              actionLabel="Create Quiz Event"
+              title="No events created yet"
+              description="Create a Quiz, Webinar, or Offline Event with schedule, capacity, coordinators, and an optional flyer link."
+              actionLabel="Create Event"
               onAction={() => {
                 setEditingQuiz(null);
                 setEventModalOpen(true);
@@ -915,19 +937,38 @@ export function AdminDashboard({ onNavigate }: AdminDashboardProps) {
                   <div className="flex flex-1 flex-col justify-between p-5 space-y-4">
                     <div className="space-y-2">
                       <div className="text-xs font-medium text-[#0F766E] dark:text-[#66D6CB]">
+                        <span className="font-semibold text-[#111B20] dark:text-[#E8E8DE]">
+                          {getEventTypeLabel(getEffectiveEventType(quiz))}
+                        </span>
+                        <span aria-hidden="true" className="text-[#5A6870] dark:text-[#93A0A6]"> · </span>
                         <span>{quiz.status}</span>
                         <span aria-hidden="true" className="text-[#5A6870] dark:text-[#93A0A6]"> · </span>
                         <span className="text-[#3E4D54] dark:text-[#A6B1B6]">
-                          {quiz.competitionScope.replace(/_/g, ' ')}
+                          {getEventLevelLabel(quiz.competitionScope)}
                         </span>
-                        <span aria-hidden="true" className="text-[#5A6870] dark:text-[#93A0A6]"> · </span>
-                        <span className="font-mono tabular-nums text-[#3F6212] dark:text-[#B9D96B]">
-                          {quiz.durationMinutes} min
-                        </span>
+                        {getEffectiveEventType(quiz) === 'QUIZ' && (
+                          <>
+                            <span aria-hidden="true" className="text-[#5A6870] dark:text-[#93A0A6]"> · </span>
+                            <span className="font-mono tabular-nums text-[#3F6212] dark:text-[#B9D96B]">
+                              {quiz.durationMinutes} min
+                            </span>
+                          </>
+                        )}
                       </div>
                       <h3 className="type-card-title text-xl text-[#111B20] dark:text-[#E8E8DE]">
                         {quiz.title}
                       </h3>
+                      {getEffectiveEventType(quiz) === 'OFFLINE' && quiz.offlineConfig?.venueName && (
+                        <p className="text-xs font-medium text-amber-800 dark:text-amber-300">
+                          Venue: {quiz.offlineConfig.venueName}, {quiz.offlineConfig.city}
+                        </p>
+                      )}
+                      {getEffectiveEventType(quiz) === 'WEBINAR' && (
+                        <p className="text-xs font-medium text-sky-800 dark:text-sky-300">
+                          Platform: {quiz.webinarConfig?.platform ?? 'ZOOM'}
+                          {quiz.webinarConfig?.hasProtectedJoinUrl ? ' · Join link protected' : ''}
+                        </p>
+                      )}
                       {quiz.shortDescription && (
                         <p className="text-sm leading-relaxed text-[#3E4D54] dark:text-[#A6B1B6] line-clamp-2">
                           {quiz.shortDescription}
@@ -936,10 +977,10 @@ export function AdminDashboard({ onNavigate }: AdminDashboardProps) {
                       <div className="grid grid-cols-3 gap-2 pt-3 text-xs border-t border-[#111B20]/12 dark:border-[#75838A]/25">
                         <div>
                           <span className="text-[11px] font-medium text-[#5A6870] dark:text-[#93A0A6] block">
-                            Questions
+                            {getEffectiveEventType(quiz) === 'QUIZ' ? 'Questions' : 'Subject'}
                           </span>
-                          <span className="font-mono font-semibold text-[#111B20] dark:text-[#E8E8DE] tabular-nums">
-                            {quiz.questionCount}
+                          <span className="font-mono font-semibold text-[#111B20] dark:text-[#E8E8DE] tabular-nums truncate block">
+                            {getEffectiveEventType(quiz) === 'QUIZ' ? quiz.questionCount : quiz.category}
                           </span>
                         </div>
                         <div>
@@ -948,14 +989,17 @@ export function AdminDashboard({ onNavigate }: AdminDashboardProps) {
                           </span>
                           <span className="font-mono font-semibold text-[#111B20] dark:text-[#E8E8DE] tabular-nums">
                             {quiz.registrationCount}/{quiz.participantCapacity}
+                            {quiz.waitlistedCount ? ` (+${quiz.waitlistedCount} WL)` : ''}
                           </span>
                         </div>
                         <div>
                           <span className="text-[11px] font-medium text-[#5A6870] dark:text-[#93A0A6] block">
-                            Quiz masters
+                            {getEffectiveEventType(quiz) === 'QUIZ' ? 'Quiz masters' : 'Coordinators'}
                           </span>
                           <span className="font-mono font-semibold text-[#0F766E] dark:text-[#66D6CB] tabular-nums">
-                            {quiz.assignedQuizMasterIds.length}
+                            {getEffectiveEventType(quiz) === 'QUIZ'
+                              ? quiz.assignedQuizMasterIds.length
+                              : quiz.coordinatorDirectory?.length ?? 0}
                           </span>
                         </div>
                       </div>
@@ -971,8 +1015,28 @@ export function AdminDashboard({ onNavigate }: AdminDashboardProps) {
                         className="inline-flex min-h-[38px] items-center gap-1.5 rounded-sm border border-[#111B20]/20 dark:border-[#75838A]/40 bg-[#F4F5EF] dark:bg-[#111B20] px-3 text-xs font-semibold text-[#111B20] dark:text-[#E8E8DE] hover:border-[#0F766E] dark:hover:border-[#66D6CB] transition-colors"
                       >
                         <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
-                        Edit / Flyer
+                        Edit
                       </button>
+
+                      <button
+                        type="button"
+                        onClick={() => void handleExportRegistrations(false, quiz.id)}
+                        className="inline-flex min-h-[38px] items-center gap-1.5 rounded-sm border border-[#0F766E]/45 bg-[#F4F5EF] dark:bg-[#111B20] px-3 text-xs font-semibold text-[#0F766E] dark:text-[#66D6CB] hover:bg-[#0F766E]/10 transition-colors"
+                      >
+                        <FileSpreadsheet className="h-3.5 w-3.5" aria-hidden="true" />
+                        Export Registrations
+                      </button>
+
+                      {getEffectiveEventType(quiz) === 'WEBINAR' && (
+                        <button
+                          type="button"
+                          onClick={() => setAttendanceEvent(quiz)}
+                          className="inline-flex min-h-[38px] items-center gap-1.5 rounded-sm border border-sky-600/40 bg-sky-50 dark:bg-sky-950/30 px-3 text-xs font-semibold text-sky-800 dark:text-sky-300 hover:bg-sky-100 transition-colors"
+                        >
+                          <Users className="h-3.5 w-3.5" aria-hidden="true" />
+                          Attendance
+                        </button>
+                      )}
 
                       {quiz.status === 'DRAFT' ||
                       quiz.status === 'PREPARATION' ||
@@ -1253,21 +1317,21 @@ export function AdminDashboard({ onNavigate }: AdminDashboardProps) {
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                onClick={() => void handleExportCsv(false)}
+                onClick={() => void handleExportRegistrations(false)}
                 disabled={filteredRegistrations.length === 0}
                 className="inline-flex min-h-[42px] items-center justify-center gap-2 rounded-sm bg-[#66D6CB] px-4 text-sm font-semibold text-[#111B20] hover:bg-[#B9D96B] disabled:opacity-50 transition-colors"
               >
-                <Download className="h-4 w-4" aria-hidden="true" />
-                Export CSV (Masked)
+                <FileSpreadsheet className="h-4 w-4" aria-hidden="true" />
+                Export Registrations (.xlsx)
               </button>
               <button
                 type="button"
-                onClick={() => void handleExportCsv(true)}
+                onClick={() => void handleExportRegistrations(true)}
                 disabled={filteredRegistrations.length === 0}
                 className="inline-flex min-h-[42px] items-center justify-center gap-2 rounded-sm border border-[#0F766E]/45 bg-[#F4F5EF] px-3.5 text-xs font-semibold text-[#0F766E] hover:bg-[#0F766E]/10 disabled:opacity-50 dark:border-[#66D6CB]/50 dark:bg-[#111B20] dark:text-[#66D6CB]"
               >
                 <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                Export Full Mobile CSV
+                Export Full Mobile (.xlsx)
               </button>
             </div>
           </div>
@@ -1637,24 +1701,24 @@ export function AdminDashboard({ onNavigate }: AdminDashboardProps) {
                       <button
                         type="button"
                         onClick={() => {
-                          void exportQuizResultsCsv(report.quizId, user)
+                          void exportQuizResultsXlsx(report.quizId, user)
                             .then(() =>
                               setBanner({
                                 type: 'success',
-                                text: 'Rank-wise results CSV exported.',
+                                text: 'Two-worksheet Quiz Results Excel (.xlsx) workbook exported.',
                               })
                             )
                             .catch((err) =>
                               setBanner({
                                 type: 'error',
-                                text: err instanceof Error ? err.message : 'CSV export failed.',
+                                text: err instanceof Error ? err.message : 'Excel export failed.',
                               })
                             );
                         }}
                         className="inline-flex min-h-[38px] items-center gap-1.5 rounded-sm border border-[#0F766E]/45 dark:border-[#66D6CB]/50 bg-[#F4F5EF] dark:bg-[#111B20] px-3 text-xs font-semibold text-[#0F766E] dark:text-[#66D6CB] hover:bg-[#0F766E]/10 dark:hover:bg-[#66D6CB]/10 transition-colors"
                       >
-                        <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                        Export rank-wise CSV
+                        <FileSpreadsheet className="h-3.5 w-3.5" aria-hidden="true" />
+                        Export Results (.xlsx)
                       </button>
                     </div>
                   </div>
@@ -1870,6 +1934,13 @@ export function AdminDashboard({ onNavigate }: AdminDashboardProps) {
           quizMasters={quizMasters}
           onClose={() => setEventModalOpen(false)}
           onSave={handleSaveQuiz}
+        />
+      )}
+
+      {attendanceEvent && (
+        <WebinarAttendancePanel
+          event={attendanceEvent}
+          onClose={() => setAttendanceEvent(null)}
         />
       )}
 

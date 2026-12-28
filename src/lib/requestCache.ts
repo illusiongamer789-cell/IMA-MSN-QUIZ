@@ -44,6 +44,20 @@ export async function cachedFetch<T>(
   return promise;
 }
 
+export function peekCache<T>(key: string): T | undefined {
+  const existing = valueCache.get(key);
+  if (!existing) return undefined;
+  if (existing.expiresAt <= Date.now()) {
+    valueCache.delete(key);
+    return undefined;
+  }
+  return existing.value as T;
+}
+
+export function setCacheValue<T>(key: string, value: T, ttlMs: number): void {
+  valueCache.set(key, { value, expiresAt: Date.now() + ttlMs });
+}
+
 export function invalidateCache(keyOrPrefix: string): void {
   for (const key of Array.from(valueCache.keys())) {
     if (key === keyOrPrefix || key.startsWith(keyOrPrefix)) {

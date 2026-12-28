@@ -127,6 +127,21 @@ service cloud.firestore {
         && request.auth.uid in quizDoc(quizId).data.assignedQuizMasterIds;
     }
 
+    function isAssignedEventCoordinator(eventId) {
+      return isSignedIn()
+        && isNotBanned()
+        && quizExists(eventId)
+        && (
+          isAssignedQuizMaster(eventId)
+          || ('quizCoordinatorIds' in quizDoc(eventId).data && quizDoc(eventId).data.quizCoordinatorIds is list && request.auth.uid in quizDoc(eventId).data.quizCoordinatorIds)
+          || ('webinarConfig' in quizDoc(eventId).data && quizDoc(eventId).data.webinarConfig is map && (
+              ('hostIds' in quizDoc(eventId).data.webinarConfig && quizDoc(eventId).data.webinarConfig.hostIds is list && request.auth.uid in quizDoc(eventId).data.webinarConfig.hostIds)
+              || ('coordinatorIds' in quizDoc(eventId).data.webinarConfig && quizDoc(eventId).data.webinarConfig.coordinatorIds is list && request.auth.uid in quizDoc(eventId).data.webinarConfig.coordinatorIds)
+          ))
+          || ('offlineConfig' in quizDoc(eventId).data && quizDoc(eventId).data.offlineConfig is map && 'coordinatorIds' in quizDoc(eventId).data.offlineConfig && quizDoc(eventId).data.offlineConfig.coordinatorIds is list && request.auth.uid in quizDoc(eventId).data.offlineConfig.coordinatorIds)
+        );
+    }
+
     function isRegisteredForQuiz(quizId) {
       return isSignedIn()
         && isNotBanned()
@@ -147,7 +162,7 @@ service cloud.firestore {
       return data.keys().hasAll(['id', 'email', 'fullName', 'role', 'isActive', 'createdAt', 'updatedAt'])
         && data.keys().hasOnly([
           'id', 'uid', 'email', 'fullName', 'name', 'role', 'passwordHash', 'passwordSalt',
-          'organization', 'designation', 'college', 'batchYear', 'mobile', 'participantId',
+          'organization', 'designation', 'college', 'state', 'batchYear', 'mobile', 'participantId',
           'accountStatus', 'authProviders', 'createdAt', 'updatedAt', 'lastLoginAt',
           'isActive', 'isBanned', 'banReason', 'bannedAt', 'bannedBy', 'authDisabledByBan',
           'isSuperAdmin', 'adminStateScope', 'dashboardTourCompletedAt', 'dashboardTourVersion'
@@ -161,6 +176,7 @@ service cloud.firestore {
         && data.updatedAt is number
         && (!('name' in data) || (data.name is string && data.name.size() <= 200))
         && (!('college' in data) || (data.college is string && data.college.size() <= 250))
+        && (!('state' in data) || (data.state is string && data.state.size() <= 100))
         && (!('batchYear' in data) || (data.batchYear is string && data.batchYear.size() <= 20))
         && (!('mobile' in data) || (data.mobile is string && data.mobile.size() <= 24))
         && (!('adminStateScope' in data) || (data.adminStateScope is string && data.adminStateScope.size() <= 100))
@@ -210,22 +226,33 @@ service cloud.firestore {
           'createdBy', 'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'id', 'title', 'shortDescription', 'detailedDescription', 'organizingCommittee',
-          'category', 'competitionScope', 'eligibilityCriteria', 'targetAudience',
+          'id', 'eventType', 'title', 'shortDescription', 'detailedDescription', 'organizingCommittee',
+          'category', 'competitionScope', 'stateScope', 'collegeScope', 'eligibilityCriteria', 'targetAudience',
           'collegeRestrictions', 'yearRestrictions', 'registrationOpensAt', 'registrationClosesAt',
           'registrationOpen', 'quizStartsAt', 'durationMinutes', 'participantCapacity',
           'contactName', 'contactEmail', 'contactPhone', 'instructions', 'termsAndConditions',
           'flyer', 'status', 'resultApprovalStatus', 'resultRejectionReason',
-          'assignedQuizMasterIds', 'registeredCount', 'questionCount',
+          'assignedQuizMasterIds', 'quizCoordinatorIds', 'coordinatorDirectory',
+          'webinarConfig', 'offlineConfig', 'waitlistEnabled', 'waitlistedCount',
+          'registeredCount', 'questionCount',
           'activeSessionCount', 'submittedSessionCount', 'retainedViolators', 'config',
           'startedAt', 'pausedAt', 'endedAt', 'createdBy', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.id)
+        && (!('eventType' in data) || data.eventType in ['QUIZ', 'WEBINAR', 'OFFLINE'])
         && data.title is string && data.title.size() > 0 && data.title.size() <= 300
         && data.status in ['DRAFT', 'PREPARATION', 'READY', 'PUBLISHED', 'LIVE', 'PAUSED', 'COMPLETED', 'ARCHIVED']
         && data.resultApprovalStatus in ['NOT_PREPARED', 'AWAITING_APPROVAL', 'APPROVED_PUBLISHED', 'REJECTED']
         && data.assignedQuizMasterIds is list
         && data.assignedQuizMasterIds.size() <= 20
+        && (!('quizCoordinatorIds' in data) || (data.quizCoordinatorIds is list && data.quizCoordinatorIds.size() <= 30))
+        && (!('coordinatorDirectory' in data) || (data.coordinatorDirectory is list && data.coordinatorDirectory.size() <= 60))
+        && (!('stateScope' in data) || (data.stateScope is string && data.stateScope.size() <= 100))
+        && (!('collegeScope' in data) || (data.collegeScope is string && data.collegeScope.size() <= 200))
+        && (!('waitlistEnabled' in data) || data.waitlistEnabled is bool)
+        && (!('waitlistedCount' in data) || (data.waitlistedCount is number && data.waitlistedCount >= 0))
+        && (!('webinarConfig' in data) || data.webinarConfig is map)
+        && (!('offlineConfig' in data) || data.offlineConfig is map)
         && data.createdBy is string && data.createdBy.size() > 0 && data.createdBy.size() <= 300
         && data.createdAt is number
         && data.updatedAt is number
@@ -550,10 +577,15 @@ service cloud.firestore {
             && isNotBanned()
             && (request.auth.uid == userId || ('uid' in existing() && existing().uid == request.auth.uid))
             && incoming().diff(existing()).affectedKeys().hasOnly([
-              'fullName', 'name', 'college', 'batchYear',
+              'fullName', 'name', 'college', 'state', 'batchYear',
               'participantId', 'authProviders', 'uid', 'updatedAt', 'lastLoginAt',
               'dashboardTourCompletedAt', 'dashboardTourVersion'
             ])
+            && (!('state' in incoming())
+                || ('state' in existing() && incoming().state == existing().state)
+                || !('state' in existing())
+                || existing().state == ''
+                || existing().state == 'Not Specified')
             && (!('uid' in incoming()) || incoming().uid == request.auth.uid)
             && (!('uid' in existing()) || ('uid' in incoming() && incoming().uid == existing().uid))
             && (!('participantId' in existing()) || ('participantId' in incoming() && incoming().participantId == existing().participantId))
@@ -1020,6 +1052,30 @@ service cloud.firestore {
     // ------------------------------------------------------------------------
     match /phone_index/{digest} {
       allow read, write: if false;
+    }
+
+    // ------------------------------------------------------------------------
+    // 20. event_private — Protected webinar join URLs & integration secrets (Worker ONLY)
+    // ------------------------------------------------------------------------
+    match /event_private/{eventId} {
+      allow read, write: if false;
+    }
+
+    // ------------------------------------------------------------------------
+    // 21. event_attendance — Separate webinar attendance records (Worker writes ONLY)
+    // ------------------------------------------------------------------------
+    match /event_attendance/{recordId} {
+      allow get: if isValidId(recordId) && (
+        isGlobalAdmin()
+        || (resource != null && (
+          (isSignedIn() && isNotBanned() && existing().userId == request.auth.uid)
+          || isAssignedEventCoordinator(existing().eventId)
+        ))
+      );
+      allow list: if isGlobalAdmin()
+        || isAssignedEventCoordinator(existing().eventId)
+        || (isSignedIn() && isNotBanned() && existing().userId == request.auth.uid);
+      allow create, update, delete: if false;
     }
   }
 }
