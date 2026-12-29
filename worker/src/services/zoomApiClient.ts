@@ -482,7 +482,7 @@ export async function getZoomHostZakToken(params: {
           'ZOOM_ZAK_SCOPE_MISSING'
         );
       }
-      if (details?.upstreamCode === 4711 || details?.upstreamCode === 4700 || upstreamStatus === 403) {
+      if (details?.upstreamCode === 4711 || details?.upstreamCode === 4700) {
         throw new WorkerHttpError(
           'Zoom rejected host ZAK token request for insufficient permissions (HTTP 403). Enable the user:read:token:admin scope for the Get a user token endpoint in the Server-to-Server OAuth app.',
           502,
