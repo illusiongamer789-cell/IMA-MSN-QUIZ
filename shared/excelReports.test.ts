@@ -29,7 +29,6 @@ function makeBaseEvent(overrides: Partial<QuizEvent> = {}): QuizEvent {
     id: 'evt_test_1',
     title: 'National Cardiology Quiz 2026',
     shortDescription: 'Test quiz',
-    detailedDescription: 'Detailed',
     organizingCommittee: 'IMA MSN National Council 2026',
     category: 'General Medicine',
     competitionScope: 'NATIONAL_COUNCIL',
@@ -481,4 +480,133 @@ test('ExcelJS overridden unzipper@0.12.5 and uuid@11.1.1 execute cleanly at runt
   }
   assert.equal(rows.length, 3);
 });
+
+test('buildQuizResultsWorkbook appends reading-time analytics columns on Results Summary without adding sheets', async () => {
+  const base = makeBaseEvent();
+  const quiz = makeBaseEvent({
+    id: 'quiz_rt1',
+    questionCount: 1,
+    config: { ...base.config, mode: 'SYNCHRONIZED', readingTimeSeconds: 5 },
+  });
+  const questions: QuestionPublic[] = [
+    { id: 'q1', quizId: 'quiz_rt1', orderIndex: 0, stem: 'Q1', options: ['A', 'B'], marks: 4, timerSeconds: 30, createdBy: 'qm_1', createdAt: 1, updatedAt: 1 },
+  ];
+  const regs: RegistrationRecord[] = [
+    { id: 'quiz_rt1_u1', quizId: 'quiz_rt1', userId: 'u1', participantId: 'P101', fullName: 'Alice', email: 'a@x.com', college: 'C1', batchYear: '2023', state: 'GJ', status: 'REGISTERED', registeredAt: 10 },
+  ];
+  const sessions: QuizSessionRecord[] = [
+    {
+      id: 'sess_rt_u1',
+      quizId: 'quiz_rt1',
+      userId: 'u1',
+      participantId: 'P101',
+      participantName: 'Alice',
+      college: 'C1',
+      batchYear: '2023',
+      status: 'SUBMITTED',
+      startedAt: 1700000000000,
+      deadlineAt: 1700000035000,
+      lastActiveAt: 1700000012000,
+      submittedAt: 1700000012000,
+      autoSubmitted: false,
+      questionOrder: ['q1'],
+      optionMaps: {},
+      questionOpenedAt: {},
+      currentQuestionIndex: 0,
+      integrityRiskLevel: 'NORMAL',
+      deviceInfo: {
+        viewportWidth: 1280,
+        viewportHeight: 800,
+        isTabletSuspected: false,
+        fullscreenSupported: true,
+      },
+    },
+  ];
+  const liveResponses: LiveResponseRecord[] = [
+    {
+      id: 'quiz_rt1_q1_u1',
+      quizId: 'quiz_rt1',
+      sessionId: 'sess_rt_u1',
+      userId: 'u1',
+      participantId: 'P101',
+      participantName: 'Alice',
+      college: 'C1',
+      batchYear: '2023',
+      questionId: 'q1',
+      selectedOptionIndex: 0,
+      isCorrect: true,
+      awardedMarks: 4,
+      maxMarks: 4,
+      releasedAt: 1700000000000,
+      readingDurationSeconds: 5,
+      readingStartedAt: 1700000000000,
+      readingEndsAt: 1700000005000,
+      answeringStartedAt: 1700000005000,
+      responseTimeMs: 7000,
+      submittedAt: 1700000012000,
+    },
+  ];
+  const report: QuizReportRecord = {
+    id: 'quiz_rt1',
+    quizId: 'quiz_rt1',
+    quizTitle: quiz.title,
+    preparedBy: 'qm_1',
+    preparedByName: 'QM',
+    preparedAt: 1700000020000,
+    approvalStatus: 'APPROVED_PUBLISHED',
+    totalRegistered: 1,
+    totalStarted: 1,
+    totalSubmitted: 1,
+    flaggedSessionsCount: 0,
+    averageScore: 4,
+    highestScore: 4,
+    lowestScore: 4,
+    leaderboard: [
+      {
+        rank: 1,
+        sessionId: 'sess_rt_u1',
+        participantId: 'P101',
+        participantName: 'Alice',
+        college: 'C1',
+        batchYear: '2023',
+        totalScore: 4,
+        maxPossibleScore: 4,
+        correctCount: 1,
+        incorrectCount: 0,
+        unansweredCount: 0,
+        totalResponseTimeMs: 7000,
+        submittedAt: 1700000012000,
+        integrityRiskLevel: 'NORMAL',
+      },
+    ],
+  };
+
+  const wb = await buildQuizResultsWorkbook({
+    quiz,
+    report,
+    questions,
+    registrations: regs,
+    sessions,
+    responses: [],
+    liveResponses,
+  });
+  const bytes = await workbookToBytes(wb);
+  const loaded = new ExcelJS.Workbook();
+  await loaded.xlsx.load(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer);
+
+  assert.equal(loaded.worksheets.length, 2);
+  const summary = loaded.worksheets[0];
+  assert.equal(summary.getCell(1, 21).value, 'Reading Time Configured (sec)');
+  assert.equal(summary.getCell(1, 22).value, 'Reading Phase Start (UTC)');
+  assert.equal(summary.getCell(1, 23).value, 'Reading Phase End (UTC)');
+  assert.equal(summary.getCell(1, 24).value, 'Answering Phase Start (UTC)');
+  assert.equal(summary.getCell(1, 25).value, 'Actual Answering Duration (sec)');
+
+  assert.equal(summary.getCell(2, 21).value, 5);
+  assert.ok(String(summary.getCell(2, 22).value).length > 0);
+  assert.ok(String(summary.getCell(2, 23).value).length > 0);
+  assert.ok(String(summary.getCell(2, 24).value).length > 0);
+  assert.equal(summary.getCell(2, 25).value, 7);
+});
+
 

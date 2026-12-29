@@ -7,6 +7,7 @@
 
 import ExcelJS from 'exceljs';
 import { getEffectiveEventType, getEventLevelLabel, getEventTypeLabel } from './events';
+import { normalizeReadingTimeSeconds } from './liveEngine';
 import { formatMaskedMobile } from './mobilePii';
 import { formatEnumLabel } from './statusFormat';
 import type {
@@ -623,6 +624,11 @@ export async function buildQuizResultsWorkbook(
     { header: 'Submission Timestamp', width: 24 },
     { header: 'Integrity Risk Level', width: 18 },
     { header: 'Integrity Review Status', width: 22 },
+    { header: 'Reading Time Configured (sec)', width: 24 },
+    { header: 'Reading Phase Start (UTC)', width: 24 },
+    { header: 'Reading Phase End (UTC)', width: 24 },
+    { header: 'Answering Phase Start (UTC)', width: 24 },
+    { header: 'Actual Answering Duration (sec)', width: 24 },
   ];
   summaryWs.columns = summaryCols.map((c) => ({ width: c.width }));
 
@@ -664,6 +670,21 @@ export async function buildQuizResultsWorkbook(
         : formatMaskedMobile(reg)
       : '';
 
+    const userLiveResponses = liveResponses
+      .filter((lr) => lr.userId === userId || lr.participantId === entry.participantId)
+      .sort((a, b) => a.submittedAt - b.submittedAt);
+    const configuredReadingSec = normalizeReadingTimeSeconds(quiz.config.readingTimeSeconds);
+    const firstReadingStart =
+      userLiveResponses.find((lr) => typeof lr.readingStartedAt === 'number')?.readingStartedAt ??
+      null;
+    const lastReadingEnd =
+      [...userLiveResponses]
+        .reverse()
+        .find((lr) => typeof lr.readingEndsAt === 'number')?.readingEndsAt ?? null;
+    const firstAnsweringStart =
+      userLiveResponses.find((lr) => typeof lr.answeringStartedAt === 'number')
+        ?.answeringStartedAt ?? null;
+
     const row = summaryWs.addRow([
       entry.rank,
       entry.participantId,
@@ -685,6 +706,11 @@ export async function buildQuizResultsWorkbook(
       formatDateReadable(entry.submittedAt),
       entry.integrityRiskLevel,
       sess?.integrityReviewStatus ?? 'NOT_REVIEWED',
+      configuredReadingSec,
+      formatDateReadable(firstReadingStart),
+      formatDateReadable(lastReadingEnd),
+      formatDateReadable(firstAnsweringStart),
+      Number((entry.totalResponseTimeMs / 1000).toFixed(2)),
     ]);
     row.height = 20;
     const isAlt = summaryRowIdx % 2 === 1;
@@ -693,9 +719,9 @@ export async function buildQuizResultsWorkbook(
       cell.font = { size: 10, color: { argb: 'FF111B20' } };
       cell.alignment = {
         vertical: 'middle',
-        horizontal: [1, 11, 12, 14, 15, 16, 17].includes(colNum) ? 'right' : 'left',
+        horizontal: [1, 11, 12, 14, 15, 16, 17, 21, 25].includes(colNum) ? 'right' : 'left',
       };
-      if (colNum === 17) cell.numFmt = '0.00';
+      if (colNum === 17 || colNum === 25) cell.numFmt = '0.00';
       if (isAlt) {
         cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: COLORS.zebraBg } };
       }
@@ -721,6 +747,7 @@ export async function buildQuizResultsWorkbook(
     const mobile = includeFullMobile
       ? decryptedMobileByRegId[r.id] ?? formatMaskedMobile(r)
       : formatMaskedMobile(r);
+    const configuredReadingSec = normalizeReadingTimeSeconds(quiz.config.readingTimeSeconds);
     const row = summaryWs.addRow([
       'Not Ranked',
       r.participantId,
@@ -742,6 +769,11 @@ export async function buildQuizResultsWorkbook(
       '',
       'NORMAL',
       'N/A',
+      configuredReadingSec,
+      '',
+      '',
+      '',
+      0,
     ]);
     row.height = 20;
     row.eachCell((cell, colNum) => {
@@ -750,9 +782,9 @@ export async function buildQuizResultsWorkbook(
       cell.font = { size: 10, color: { argb: COLORS.greyText } };
       cell.alignment = {
         vertical: 'middle',
-        horizontal: [11, 12, 14, 15, 16, 17].includes(colNum) ? 'right' : 'left',
+        horizontal: [11, 12, 14, 15, 16, 17, 21, 25].includes(colNum) ? 'right' : 'left',
       };
-      if (colNum === 17) cell.numFmt = '0.00';
+      if (colNum === 17 || colNum === 25) cell.numFmt = '0.00';
     });
     summaryRowIdx += 1;
 

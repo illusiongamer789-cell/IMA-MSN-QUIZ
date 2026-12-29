@@ -185,7 +185,6 @@ function makeQuiz(quizId: string, qmIds: string[] = ['qm_1'], capacity = 100): Q
     eventType: 'QUIZ',
     title: 'IMA National D1 Test Quiz',
     shortDescription: 'Operational test quiz',
-    detailedDescription: 'Operational test quiz',
     organizingCommittee: 'IMA MSN',
     category: 'Medicine',
     competitionScope: 'NATIONAL_COUNCIL',

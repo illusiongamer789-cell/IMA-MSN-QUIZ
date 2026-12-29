@@ -1,22 +1,15 @@
-# Local Cloudflare Worker development variables (`worker/.dev.vars`, gitignored).
-# Copy this file to `worker/.dev.vars` for `wrangler dev`, or set production
-# secrets with `npx wrangler secret put <NAME>`.
+# Local Cloudflare Worker secrets template (NEVER commit real values).
+# Copy this file to worker/.dev.vars (already listed in .gitignore).
+# In staging/production, use `npx wrangler secret put <NAME>`.
 
-FIREBASE_PROJECT_ID=ima-msn-national
-FIREBASE_DATABASE_ID=ai-studio-imamsnnationalco-8676cee7-b2d6-4360-a0ce-bbae1ccf5204
-ALLOWED_ORIGINS=https://ima-msn-national.web.app,https://ima-msn-national.firebaseapp.com,https://ais-dev-7cgwtkhyaxfylt57hjck7y-835887222787.asia-southeast1.run.app,https://ais-pre-7cgwtkhyaxfylt57hjck7y-835887222787.asia-southeast1.run.app,http://localhost:3000,http://127.0.0.1:3000
+# Meeting SDK app credentials (current Client ID / Client Secret signature method)
+ZOOM_MEETING_SDK_CLIENT_ID=
+ZOOM_MEETING_SDK_CLIENT_SECRET=
 
-# Least-privilege Google Cloud Service Account (`roles/datastore.user`)
-FIREBASE_SERVICE_ACCOUNT_EMAIL=
-FIREBASE_PRIVATE_KEY="-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----\n"
+# Server-to-Server OAuth app credentials (Zoom REST API + host ZAK token)
+ZOOM_S2S_CLIENT_ID=
+ZOOM_S2S_CLIENT_SECRET=
+ZOOM_S2S_ACCOUNT_ID=
 
-# Shared secret for GET /api/health/ready (`X-Health-Check-Secret` header)
-WORKER_HEALTH_CHECK_SECRET=
-
-# Adaptive Security Layer configuration (defaults strictly to MONITOR-ONLY)
-HONEYTOKEN_DETECTION_ENABLED=true
-SECURITY_MONITOR_ONLY=true
-SECURITY_AUTO_CONTAINMENT_ENABLED=false
-SECURITY_EVENT_RETENTION_DAYS=90
-# Secret key (>=16 random bytes) for HMAC-SHA256 honeytoken hashing (never commit real values)
-HONEYTOKEN_SECRET=
+# Optional non-secret default host Zoom user ID or email (defaults to "me")
+ZOOM_DEFAULT_HOST_USER_ID=me

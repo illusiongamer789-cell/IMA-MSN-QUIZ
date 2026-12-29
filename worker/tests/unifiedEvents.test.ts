@@ -50,7 +50,6 @@ function seedEvent(store: MockFirestoreStore, overrides: Partial<QuizEvent> = {}
     eventType: overrides.eventType ?? 'QUIZ',
     title: overrides.title ?? 'Test Event',
     shortDescription: '',
-    detailedDescription: '',
     organizingCommittee: 'IMA MSN',
     category: 'General Medicine',
     competitionScope: 'NATIONAL_COUNCIL',

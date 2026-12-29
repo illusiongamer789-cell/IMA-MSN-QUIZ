@@ -62,10 +62,11 @@ export function Navbar({ currentRoute, onNavigate }: NavbarProps) {
         { label: 'My Quizzes', route: '/participant' },
         { label: 'Upcoming Quizzes', route: '/upcoming-quizzes' },
         { label: 'Previous Quizzes', route: '/previous-quizzes' },
+        { label: 'Fairplay Policy', route: '/fairplay' },
         { label: 'IMA & MSN Team', route: '/team' },
         { label: 'Contact Us', route: '/contact' },
       ]
-    : navItems;
+    : [...navItems, { label: 'Fairplay Policy', route: '/fairplay' }];
 
   const handleNav = (route: AppRoute) => {
     setDrawerOpen(false);

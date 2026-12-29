@@ -14,6 +14,8 @@ import {
   markWebinarAttendance,
   type ImportAttendanceRow,
 } from '../../services/eventService';
+import { useAuth } from '../../context/AuthContext';
+import { ZoomHostControlsPanel } from '../qm/ZoomHostControlsPanel';
 import { listRegistrationsByQuiz } from '../../services/quizCatalogService';
 
 interface WebinarAttendancePanelProps {
@@ -22,6 +24,7 @@ interface WebinarAttendancePanelProps {
 }
 
 export function WebinarAttendancePanel({ event, onClose }: WebinarAttendancePanelProps) {
+  const { user } = useAuth();
   const [registrations, setRegistrations] = useState<RegistrationRecord[]>([]);
   const [records, setRecords] = useState<EventAttendanceRecord[]>([]);
   const [loading, setLoading] = useState(true);
@@ -229,6 +232,14 @@ export function WebinarAttendancePanel({ event, onClose }: WebinarAttendancePane
         </div>
 
         <div className="flex-1 overflow-y-auto px-6 py-5 space-y-5">
+          {(event.webinarConfig?.platform ?? 'ZOOM') === 'ZOOM' && (
+            <ZoomHostControlsPanel
+              eventId={event.id}
+              eventTitle={event.title}
+              hostName={user?.fullName || 'Webinar Host'}
+              startLabel="Start Webinar"
+            />
+          )}
           {error && (
             <div className="rounded-sm border border-rose-500/40 bg-rose-50 dark:bg-rose-950/35 px-4 py-2.5 text-xs text-rose-800 dark:text-rose-200">
               {error}

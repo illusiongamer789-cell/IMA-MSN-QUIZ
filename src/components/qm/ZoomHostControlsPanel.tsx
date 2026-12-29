@@ -1,0 +1,230 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import { PhoneOff, Play, RefreshCw, Video } from 'lucide-react';
+import {
+  endEventZoomSession,
+  getEventZoomStatus,
+  startEventZoomSession,
+  type ZoomEventStatusResponse,
+  type ZoomHostStartResponse,
+} from '../../services/zoomService';
+import { LiveQuizZoomPanel } from '../live/LiveQuizZoomPanel';
+
+interface ZoomHostControlsPanelProps {
+  eventId: string;
+  eventTitle: string;
+  hostName: string;
+  startLabel?: string;
+}
+
+/**
+ * Isolated host controls for starting & ending Zoom meetings/webinars.
+ * Starting calls the Cloudflare Worker (S2S OAuth create/retrieve + Meeting SDK
+ * role=1 JWT + host ZAK token). Ending Zoom NEVER modifies quiz status or timers.
+ */
+export const ZoomHostControlsPanel = React.memo(function ZoomHostControlsPanel({
+  eventId,
+  eventTitle,
+  hostName,
+  startLabel = 'Start Live Stream',
+}: ZoomHostControlsPanelProps) {
+  const [status, setStatus] = useState<ZoomEventStatusResponse | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [busy, setBusy] = useState<'start' | 'end' | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [confirmEndOpen, setConfirmEndOpen] = useState(false);
+  const [activeHostJoin, setActiveHostJoin] = useState<ZoomHostStartResponse | null>(null);
+
+  const loadStatus = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const next = await getEventZoomStatus(eventId);
+      setStatus(next);
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Unable to check Zoom status. Quiz controls remain unaffected.'
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, [eventId]);
+
+  useEffect(() => {
+    void loadStatus();
+  }, [loadStatus]);
+
+  const handleStart = async () => {
+    setBusy('start');
+    setError(null);
+    setNotice(null);
+    try {
+      const key = `start_${eventId}_${Math.floor(Date.now() / 15_000)}`;
+      const res = await startEventZoomSession(eventId, { idempotencyKey: key });
+      setActiveHostJoin(res);
+      setNotice(
+        res.hostAuthNotice ??
+          (res.alreadyLive
+            ? 'Zoom session is already live. You can join as host below.'
+            : 'Zoom meeting authorized. Click Join as Host below to start broadcasting.')
+      );
+      await loadStatus();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to start Zoom session.');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const handleEnd = async () => {
+    setBusy('end');
+    setError(null);
+    setNotice(null);
+    try {
+      await endEventZoomSession(eventId);
+      setActiveHostJoin(null);
+      setConfirmEndOpen(false);
+      setNotice('Zoom session ended. The quiz session, timer, and responses were not changed.');
+      await loadStatus();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to end Zoom session.');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const currentLifecycle = status?.status ?? 'NOT_CONFIGURED';
+  const isLive = currentLifecycle === 'LIVE';
+
+  return (
+    <section
+      aria-label={`Zoom host controls for ${eventTitle}`}
+      className="rounded-sm border border-[#111B20]/15 dark:border-[#75838A]/35 bg-white dark:bg-[#172329] p-4 space-y-3 shadow-sm"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2 min-w-0">
+          <Video className="h-4 w-4 shrink-0 text-[#0F766E] dark:text-[#66D6CB]" aria-hidden="true" />
+          <div className="min-w-0">
+            <h3 className="text-xs font-semibold text-[#111B20] dark:text-[#E8E8DE] truncate">
+              Zoom Live Video / Webinar Controls
+            </h3>
+            <p className="text-[11px] text-[#5A6870] dark:text-[#93A0A6]">
+              Status:{' '}
+              <strong className="font-mono text-[#111B20] dark:text-[#E8E8DE]">
+                {currentLifecycle}
+              </strong>
+              {status?.meetingNumber ? ` · Meeting ${status.meetingNumber}` : ''}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            disabled={loading || busy !== null}
+            onClick={() => void loadStatus()}
+            aria-label="Refresh Zoom status"
+            className="inline-flex min-h-[34px] items-center gap-1 rounded-sm border border-[#111B20]/20 dark:border-[#75838A]/35 bg-[#F4F5EF] dark:bg-[#111B20] px-2.5 text-xs font-medium text-[#111B20] dark:text-[#E8E8DE] hover:border-[#0F766E] disabled:opacity-50"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
+            <span>Refresh</span>
+          </button>
+
+          {!isLive ? (
+            <button
+              type="button"
+              disabled={busy !== null}
+              onClick={() => void handleStart()}
+              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-sm bg-[#B9D96B] px-3.5 text-xs font-semibold text-[#111B20] hover:bg-[#66D6CB] disabled:opacity-50"
+            >
+              <Play className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{busy === 'start' ? 'Starting Zoom...' : startLabel}</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              disabled={busy !== null}
+              onClick={() => setConfirmEndOpen(true)}
+              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-sm border border-rose-500/45 bg-rose-50 dark:bg-rose-950/35 px-3 text-xs font-semibold text-rose-800 dark:text-rose-200 hover:bg-rose-100 disabled:opacity-50"
+            >
+              <PhoneOff className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>End Zoom Session</span>
+            </button>
+          )}
+        </div>
+      </div>
+
+      {confirmEndOpen && (
+        <div
+          role="dialog"
+          aria-label="Confirm End Zoom Session"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-sm border border-rose-500/40 bg-rose-50 dark:bg-rose-950/30 px-3 py-2.5 text-xs text-rose-900 dark:text-rose-200"
+        >
+          <span>End the Zoom meeting for everyone? Ending Zoom will not end or pause the quiz.</span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setConfirmEndOpen(false)}
+              className="rounded-sm border border-[#111B20]/20 bg-white dark:bg-[#111B20] px-2.5 py-1 text-xs font-semibold text-[#111B20] dark:text-[#E8E8DE]"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={busy === 'end'}
+              onClick={() => void handleEnd()}
+              className="rounded-sm bg-rose-700 px-3 py-1 text-xs font-semibold text-white hover:bg-rose-800 disabled:opacity-50"
+            >
+              {busy === 'end' ? 'Ending...' : 'Confirm End Zoom'}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {notice && (
+        <p className="rounded-sm border border-[#0F766E]/30 bg-[#0F766E]/10 px-3 py-2 text-xs text-[#0F766E] dark:text-[#66D6CB]">
+          {notice}
+        </p>
+      )}
+
+      {error && (
+        <p
+          role="alert"
+          className="rounded-sm border border-rose-500/35 bg-rose-50 dark:bg-rose-950/40 px-3 py-2 text-xs text-rose-800 dark:text-rose-200"
+        >
+          {error}
+        </p>
+      )}
+
+      {status && !status.sdkConfigured && (
+        <p className="text-[11px] text-amber-800 dark:text-amber-300">
+          Server Meeting SDK credentials (<code>ZOOM_MEETING_SDK_CLIENT_ID</code> /{' '}
+          <code>ZOOM_MEETING_SDK_CLIENT_SECRET</code>) are not configured on the Worker yet.
+        </p>
+      )}
+
+      {activeHostJoin && (
+        <LiveQuizZoomPanel
+          connectLabel="Join as Host"
+          meetingStatus={currentLifecycle}
+          target={{
+            quizId: eventId,
+            mode: 'MEETING_SDK',
+            meetingNumber: activeHostJoin.meetingNumber,
+            passcode: activeHostJoin.password,
+            userName: hostName || 'Quiz Master Host',
+            initialHostAuth: {
+              signature: activeHostJoin.signature,
+              clientId: activeHostJoin.clientId,
+              meetingNumber: activeHostJoin.meetingNumber,
+              password: activeHostJoin.password,
+              zak: activeHostJoin.zak,
+            },
+          }}
+        />
+      )}
+    </section>
+  );
+});

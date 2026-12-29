@@ -29,6 +29,14 @@ import {
   handleSubmitLiveAnswer,
 } from './handlers/liveHandlers';
 import {
+  handleConfigureEventZoom,
+  handleCreateZoomSignature,
+  handleEndEventZoomSession,
+  handleGetEventZoomStatus,
+  handleRecordZoomAttendanceEvent,
+  handleStartEventZoomSession,
+} from './handlers/zoomHandlers';
+import {
   handleDeleteContactMessage,
   handleListContactMessages,
   handleReviewContactMessage,
@@ -196,6 +204,7 @@ function matchPath(
   | { handler: 'LIVE_JOIN'; quizId: string }
   | { handler: 'LIVE_ANSWER'; quizId: string }
   | { handler: 'LIVE_HOST_ACTION'; quizId: string }
+  | { handler: 'LIVE_ZOOM_SIGNATURE'; quizId: string }
   | { handler: 'PARTICIPANT_REGISTER'; quizId: string }
   | { handler: 'PARTICIPANT_RESULTS'; quizId: string }
   | { handler: 'QM_CONTROL'; quizId: string }
@@ -240,6 +249,11 @@ function matchPath(
   | { handler: 'EVENT_ATTENDANCE_MARK'; eventId: string }
   | { handler: 'EVENT_ATTENDANCE_IMPORT'; eventId: string }
   | { handler: 'EVENT_AUDIT_EXPORT'; eventId: string }
+  | { handler: 'EVENT_ZOOM_CONFIG'; eventId: string }
+  | { handler: 'EVENT_ZOOM_STATUS'; eventId: string }
+  | { handler: 'EVENT_ZOOM_START'; eventId: string }
+  | { handler: 'EVENT_ZOOM_END'; eventId: string }
+  | { handler: 'EVENT_ZOOM_ATTENDANCE'; eventId: string }
   | { handler: 'ADMIN_VALIDATE_COORDINATORS' }
   | { handler: 'D1_HEALTH' }
   | { handler: 'ADMIN_D1_STATUS' }
@@ -299,6 +313,39 @@ function matchPath(
   const liveHost = /^\/api\/live\/([^/]+)\/host-action$/.exec(normalized);
   if (liveHost && method === 'POST') {
     return { handler: 'LIVE_HOST_ACTION', quizId: safeDecodePathSegment(liveHost[1]) };
+  }
+
+  const liveZoomSig = /^\/api\/live\/([^/]+)\/zoom-signature$/.exec(normalized);
+  if (liveZoomSig && method === 'POST') {
+    return { handler: 'LIVE_ZOOM_SIGNATURE', quizId: safeDecodePathSegment(liveZoomSig[1]) };
+  }
+
+  const adminZoomConfig = /^\/api\/admin\/events\/([^/]+)\/zoom\/config$/.exec(normalized);
+  if (adminZoomConfig && method === 'POST') {
+    return { handler: 'EVENT_ZOOM_CONFIG', eventId: safeDecodePathSegment(adminZoomConfig[1]) };
+  }
+
+  const eventZoomStatus = /^\/api\/events\/([^/]+)\/zoom\/status$/.exec(normalized);
+  if (eventZoomStatus && method === 'GET') {
+    return { handler: 'EVENT_ZOOM_STATUS', eventId: safeDecodePathSegment(eventZoomStatus[1]) };
+  }
+
+  const eventZoomStart = /^\/api\/events\/([^/]+)\/zoom\/start$/.exec(normalized);
+  if (eventZoomStart && method === 'POST') {
+    return { handler: 'EVENT_ZOOM_START', eventId: safeDecodePathSegment(eventZoomStart[1]) };
+  }
+
+  const eventZoomEnd = /^\/api\/events\/([^/]+)\/zoom\/end$/.exec(normalized);
+  if (eventZoomEnd && method === 'POST') {
+    return { handler: 'EVENT_ZOOM_END', eventId: safeDecodePathSegment(eventZoomEnd[1]) };
+  }
+
+  const eventZoomAttendance = /^\/api\/events\/([^/]+)\/zoom\/attendance$/.exec(normalized);
+  if (eventZoomAttendance && method === 'POST') {
+    return {
+      handler: 'EVENT_ZOOM_ATTENDANCE',
+      eventId: safeDecodePathSegment(eventZoomAttendance[1]),
+    };
   }
 
   const partRegister = /^\/api\/participant\/quizzes\/([^/]+)\/register$/.exec(normalized);
@@ -1025,6 +1072,94 @@ export function createWorkerFetchHandler(deps?: WorkerDependencies) {
             now,
           });
           return jsonResponse(data, 200, corsHeaders);
+        }
+        case 'LIVE_ZOOM_SIGNATURE': {
+          const body = await readJsonBody(request);
+          const data = await handleCreateZoomSignature({
+            store,
+            env,
+            actor,
+            quizId: route.quizId,
+            body,
+            fetchFn: deps?.fetchFn,
+            now,
+          });
+          return jsonResponse(data, 200, {
+            ...corsHeaders,
+            'Cache-Control': 'no-store',
+          });
+        }
+        case 'EVENT_ZOOM_CONFIG': {
+          const body = await readJsonBody(request);
+          const data = await handleConfigureEventZoom({
+            store,
+            env,
+            actor,
+            eventId: route.eventId,
+            body,
+            fetchFn: deps?.fetchFn,
+            now,
+          });
+          return jsonResponse(data, 200, {
+            ...corsHeaders,
+            'Cache-Control': 'no-store',
+          });
+        }
+        case 'EVENT_ZOOM_STATUS': {
+          const data = await handleGetEventZoomStatus({
+            store,
+            env,
+            actor,
+            eventId: route.eventId,
+          });
+          return jsonResponse(data, 200, {
+            ...corsHeaders,
+            'Cache-Control': 'no-store',
+          });
+        }
+        case 'EVENT_ZOOM_START': {
+          const body = await readJsonBody(request);
+          const data = await handleStartEventZoomSession({
+            store,
+            env,
+            actor,
+            eventId: route.eventId,
+            body,
+            fetchFn: deps?.fetchFn,
+            now,
+          });
+          return jsonResponse(data, 200, {
+            ...corsHeaders,
+            'Cache-Control': 'no-store',
+          });
+        }
+        case 'EVENT_ZOOM_END': {
+          const data = await handleEndEventZoomSession({
+            store,
+            env,
+            actor,
+            eventId: route.eventId,
+            fetchFn: deps?.fetchFn,
+            now,
+          });
+          return jsonResponse(data, 200, {
+            ...corsHeaders,
+            'Cache-Control': 'no-store',
+          });
+        }
+        case 'EVENT_ZOOM_ATTENDANCE': {
+          const body = await readJsonBody(request);
+          const data = await handleRecordZoomAttendanceEvent({
+            store,
+            actor,
+            eventId: route.eventId,
+            body,
+            now,
+          });
+          return jsonResponse(data, 200, {
+            ...corsHeaders,
+            'Cache-Control': 'no-store',
+          });
         }
         case 'PARTICIPANT_REGISTER': {
           const body = await readJsonBody(request);

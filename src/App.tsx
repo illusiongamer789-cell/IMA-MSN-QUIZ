@@ -21,6 +21,7 @@ import { UpcomingQuizzesPage } from './pages/UpcomingQuizzesPage';
 import { PreviousQuizzesPage } from './pages/PreviousQuizzesPage';
 import { TeamPage } from './pages/TeamPage';
 import { ContactPage } from './pages/ContactPage';
+import { FairplayPage } from './pages/FairplayPage';
 import { DocsPage } from './pages/DocsPage';
 import { ScrollDownArrow } from './components/common/ScrollDownArrow';
 
@@ -106,6 +107,9 @@ function AppShell() {
     }
     if (route === '/contact') {
       return <ContactPage onNavigate={navigate} />;
+    }
+    if (route === '/fairplay') {
+      return <FairplayPage onNavigate={navigate} />;
     }
     if (route === '/docs') {
       if (user?.role === 'ADMIN') return <DocsPage />;

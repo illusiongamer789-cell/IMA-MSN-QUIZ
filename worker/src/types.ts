@@ -57,6 +57,14 @@ export interface WorkerEnv {
   SECURITY_EVENT_RETENTION_DAYS?: string;
   QUIZ_DB?: D1DatabaseLike;
   QUIZ_DB_MODE?: string;
+  ZOOM_MEETING_SDK_CLIENT_ID?: string;
+  ZOOM_MEETING_SDK_CLIENT_SECRET?: string;
+  ZOOM_S2S_CLIENT_ID?: string;
+  ZOOM_S2S_CLIENT_SECRET?: string;
+  ZOOM_S2S_ACCOUNT_ID?: string;
+  ZOOM_DEFAULT_HOST_USER_ID?: string;
+  ZOOM_VIDEO_SDK_KEY?: string;
+  ZOOM_VIDEO_SDK_SECRET?: string;
 }
 
 export interface DecodedFirebaseToken {

@@ -9,3 +9,4 @@ coverage/
 /data/
 worker/dist/
 worker/.dev.vars
+AGENTS.md

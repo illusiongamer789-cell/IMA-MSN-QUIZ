@@ -14,7 +14,6 @@ import { getParticipantQuizFeed } from '../services/quizCatalogService';
 import { FlyerImage } from '../components/common/FlyerImage';
 import { HeroSlideshow } from '../components/common/HeroSlideshow';
 import { InteractiveQuizSpark } from '../components/common/InteractiveQuizSpark';
-import { TabletNoticeBanner } from '../components/common/TabletNoticeBanner';
 import { UpcomingEventPopupModal } from '../components/participant/UpcomingEventPopupModal';
 import {
   EditorialSectionHeader,
@@ -149,10 +148,6 @@ export function HomePage({ onNavigate }: HomePageProps) {
         <HeroSlideshow variant="background" />
 
         <div className="relative z-10 mx-auto max-w-7xl px-4 py-10 pb-16 sm:px-6 sm:py-16 lg:px-8">
-          <div className="mb-6">
-            <TabletNoticeBanner />
-          </div>
-
           <div className="max-w-3xl flex flex-col justify-between space-y-8 py-4 sm:py-8">
             <div className="space-y-6">
               <p className="type-eyebrow text-[#66D6CB] drop-shadow-[0_1px_6px_rgba(0,0,0,0.75)]">

@@ -277,7 +277,6 @@ function seedQuizWithQuestions(
     id: quizId,
     title: 'National Cardiology Championship',
     shortDescription: 'Clinical ECG & hemodynamics challenge',
-    detailedDescription: 'Comprehensive national medical quiz championship round.',
     organizingCommittee: 'IMA MSN',
     category: 'Cardiology',
     competitionScope: 'NATIONAL_COUNCIL',

@@ -12,9 +12,118 @@ import type {
   LiveQuizSessionState,
   LiveResponseRecord,
   QuestionPublic,
+  ReadingTimeSeconds,
   ScoringConfig,
   TieBreakerCriterion,
 } from './types';
+
+export const READING_TIME_OPTIONS: ReadonlyArray<{ value: ReadingTimeSeconds; label: string }> = [
+  { value: 0, label: 'Off (answer immediately)' },
+  { value: 3, label: '3 seconds' },
+  { value: 5, label: '5 seconds' },
+];
+
+export function normalizeReadingTimeSeconds(value: unknown): ReadingTimeSeconds {
+  const num = Number(value);
+  if (num === 3) return 3;
+  if (num === 5) return 5;
+  return 0;
+}
+
+export type LiveQuestionPhase = 'IDLE' | 'READING' | 'ANSWERING' | 'LOCKED';
+
+export interface ResolvedLiveQuestionPhase {
+  phase: LiveQuestionPhase;
+  readingDurationSeconds: ReadingTimeSeconds;
+  readingRemainingMs: number;
+  answeringRemainingMs: number;
+}
+
+/**
+ * Derives the current question phase strictly from server-authoritative
+ * timestamps so transitions from Reading -> Answering happen smoothly with zero
+ * extra database writes and zero client-clock drift exploitation.
+ */
+export function resolveLiveQuestionPhase(
+  liveState: Pick<
+    LiveQuizSessionState,
+    | 'stage'
+    | 'timerStatus'
+    | 'responsesLocked'
+    | 'questionTimeLimitSeconds'
+    | 'questionDeadlineAt'
+    | 'timerPausedRemainingMs'
+    | 'readingDurationSeconds'
+    | 'readingEndsAt'
+    | 'pausedDuringReading'
+    | 'readingPausedRemainingMs'
+  >,
+  now: number
+): ResolvedLiveQuestionPhase {
+  const readingDurationSeconds = normalizeReadingTimeSeconds(liveState.readingDurationSeconds);
+  const fullAnsweringMs = Math.max(1000, Math.floor(liveState.questionTimeLimitSeconds || 45) * 1000);
+
+  if (liveState.responsesLocked || liveState.stage !== 'QUESTION_LIVE') {
+    return {
+      phase: 'LOCKED',
+      readingDurationSeconds,
+      readingRemainingMs: 0,
+      answeringRemainingMs: 0,
+    };
+  }
+
+  if (liveState.timerStatus === 'PAUSED') {
+    if (liveState.pausedDuringReading && typeof liveState.readingPausedRemainingMs === 'number') {
+      return {
+        phase: 'READING',
+        readingDurationSeconds,
+        readingRemainingMs: Math.max(0, liveState.readingPausedRemainingMs),
+        answeringRemainingMs: Math.max(0, liveState.timerPausedRemainingMs ?? fullAnsweringMs),
+      };
+    }
+    return {
+      phase: 'ANSWERING',
+      readingDurationSeconds,
+      readingRemainingMs: 0,
+      answeringRemainingMs: Math.max(0, liveState.timerPausedRemainingMs ?? 0),
+    };
+  }
+
+  if (liveState.timerStatus === 'RUNNING') {
+    if (typeof liveState.readingEndsAt === 'number' && now < liveState.readingEndsAt) {
+      return {
+        phase: 'READING',
+        readingDurationSeconds,
+        readingRemainingMs: Math.max(0, liveState.readingEndsAt - now),
+        answeringRemainingMs: fullAnsweringMs,
+      };
+    }
+    if (typeof liveState.questionDeadlineAt === 'number') {
+      return {
+        phase: 'ANSWERING',
+        readingDurationSeconds,
+        readingRemainingMs: 0,
+        answeringRemainingMs: Math.max(0, liveState.questionDeadlineAt - now),
+      };
+    }
+  }
+
+  if (liveState.timerStatus === 'IDLE') {
+    return {
+      phase: 'IDLE',
+      readingDurationSeconds,
+      readingRemainingMs: readingDurationSeconds * 1000,
+      answeringRemainingMs: fullAnsweringMs,
+    };
+  }
+
+  return {
+    phase: 'LOCKED',
+    readingDurationSeconds,
+    readingRemainingMs: 0,
+    answeringRemainingMs: 0,
+  };
+}
 
 function roundScore(val: number): number {
   return Math.round(val * 100) / 100;
@@ -37,6 +146,12 @@ export function createInitialLiveState(
     questionTimeLimitSeconds: Math.max(5, Math.floor(defaultQuestionTimerSeconds || 45)),
     questionReleasedAt: null,
     questionDeadlineAt: null,
+    readingDurationSeconds: 0,
+    readingStartedAt: null,
+    readingEndsAt: null,
+    answeringStartedAt: null,
+    pausedDuringReading: false,
+    readingPausedRemainingMs: null,
     timerStatus: 'IDLE',
     timerPausedRemainingMs: null,
     timerTotalPausedMs: 0,
@@ -52,30 +167,40 @@ export function createInitialLiveState(
 }
 
 /**
- * Computes effective server response time excluding host-paused duration,
- * clamped within [0, timeLimitSeconds * 1000].
+ * Computes effective server answering time excluding reading phase and
+ * host-paused duration during answering, clamped within [0, timeLimitSeconds * 1000].
  */
 export function computeEffectiveResponseTimeMs(params: {
   releasedAt: number;
+  answeringStartedAt?: number | null;
   submittedAt: number;
   timerTotalPausedMs: number;
   timeLimitSeconds: number;
 }): number {
-  const rawMs = params.submittedAt - params.releasedAt - Math.max(0, params.timerTotalPausedMs);
+  const effectiveStart =
+    typeof params.answeringStartedAt === 'number' && Number.isFinite(params.answeringStartedAt)
+      ? params.answeringStartedAt
+      : params.releasedAt;
+  const rawMs = params.submittedAt - effectiveStart - Math.max(0, params.timerTotalPausedMs);
   const maxMs = Math.max(1000, params.timeLimitSeconds * 1000);
   return Math.max(0, Math.min(Math.round(rawMs), maxMs));
 }
 
 /**
  * Validates whether a participant answer submission is allowed under current
- * server-authoritative live state and deadline.
+ * server-authoritative live state, reading window, and answering deadline.
  */
 export function validateLiveSubmissionWindow(params: {
   liveState: LiveQuizSessionState;
   questionId: string;
   now: number;
   networkGraceMs?: number;
-}): { allowed: boolean; reason?: string; shouldLockExpired?: boolean } {
+}): {
+  allowed: boolean;
+  reason?: string;
+  shouldLockExpired?: boolean;
+  isReadingPhase?: boolean;
+} {
   const { liveState, questionId, now, networkGraceMs = 1500 } = params;
 
   if (liveState.status === 'WAITING') {
@@ -103,6 +228,18 @@ export function validateLiveSubmissionWindow(params: {
     return {
       allowed: false,
       reason: 'The question timer is currently paused by the Quiz Master.',
+    };
+  }
+  if (
+    liveState.timerStatus === 'RUNNING' &&
+    typeof liveState.readingEndsAt === 'number' &&
+    now < liveState.readingEndsAt
+  ) {
+    return {
+      allowed: false,
+      isReadingPhase: true,
+      reason:
+        'Question reading phase is still active. Answer submission opens when the countdown finishes.',
     };
   }
   if (liveState.questionDeadlineAt !== null && now > liveState.questionDeadlineAt + networkGraceMs) {

@@ -14,6 +14,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { doc, onSnapshot } from 'firebase/firestore';
+import { resolveLiveQuestionPhase, type LiveQuestionPhase } from '../../../shared/liveEngine';
 import type { LiveParticipantSnapshot, QuizSessionRecord } from '../../../shared/types';
 import { useAuth } from '../../context/AuthContext';
 import { ApiError } from '../../lib/api';
@@ -22,12 +23,19 @@ import { useIntegrityMonitor } from '../../hooks/useIntegrityMonitor';
 import { useLiveQuizSync } from '../../hooks/useLiveQuizSync';
 import { submitLiveQuizAnswer } from '../../services/liveQuizService';
 import { DynamicLeaderboardView } from '../live/DynamicLeaderboardView';
+import {
+  LiveQuizZoomPanel,
+  type LiveZoomSessionTarget,
+} from '../live/LiveQuizZoomPanel';
 import { NeuralAtlasIllustration } from '../graphics/ScientificAtlas';
 import { ViolationModal } from './ViolationModal';
+import type { ZoomMediaAdapter } from '../../lib/zoomMediaController';
 
 interface LiveQuizRoomProps {
   initialSnapshot: LiveParticipantSnapshot;
   onExitLiveRoom: () => void;
+  zoomAdapter?: ZoomMediaAdapter | null;
+  zoomTarget?: LiveZoomSessionTarget | null;
 }
 
 function formatClock(ms: number): string {
@@ -37,7 +45,12 @@ function formatClock(ms: number): string {
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 }
 
-export function LiveQuizRoom({ initialSnapshot, onExitLiveRoom }: LiveQuizRoomProps) {
+export function LiveQuizRoom({
+  initialSnapshot,
+  onExitLiveRoom,
+  zoomAdapter = null,
+  zoomTarget = null,
+}: LiveQuizRoomProps) {
   const { user } = useAuth();
   const { snapshot, setSnapshot, connectionStatus, serverOffsetMs, lastSyncError } =
     useLiveQuizSync<LiveParticipantSnapshot>({
@@ -56,6 +69,8 @@ export function LiveQuizRoom({ initialSnapshot, onExitLiveRoom }: LiveQuizRoomPr
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [remainingMs, setRemainingMs] = useState(0);
+  const [readingRemainingMs, setReadingRemainingMs] = useState(0);
+  const [questionPhase, setQuestionPhase] = useState<LiveQuestionPhase>('IDLE');
   const [showStartSplash, setShowStartSplash] = useState(false);
   const prevStageRef = useRef(liveState.stage);
 
@@ -80,30 +95,33 @@ export function LiveQuizRoom({ initialSnapshot, onExitLiveRoom }: LiveQuizRoomPr
     }
   }, [currentQuestion?.id, myCurrentResponse?.questionId, myCurrentResponse?.selectedOptionIndex]);
 
-  // Smooth server-synchronized countdown display (backend validates authoritative deadline)
+  // Smooth server-synchronized reading + answering countdown display
+  // (backend enforces authoritative readingEndsAt and questionDeadlineAt)
   useEffect(() => {
-    const computeRemaining = () => {
-      if (liveState.timerStatus === 'PAUSED' && liveState.timerPausedRemainingMs !== null) {
-        return liveState.timerPausedRemainingMs;
-      }
-      if (liveState.timerStatus === 'RUNNING' && liveState.questionDeadlineAt !== null) {
-        const approxServerNow = Date.now() + serverOffsetMs;
-        return Math.max(0, liveState.questionDeadlineAt - approxServerNow);
-      }
-      return 0;
+    const syncPhase = () => {
+      const approxServerNow = Date.now() + serverOffsetMs;
+      const resolved = resolveLiveQuestionPhase(liveState, approxServerNow);
+      setQuestionPhase(resolved.phase);
+      setReadingRemainingMs(resolved.readingRemainingMs);
+      setRemainingMs(resolved.answeringRemainingMs);
     };
 
-    setRemainingMs(computeRemaining());
+    syncPhase();
     if (liveState.timerStatus !== 'RUNNING') return;
 
-    const timer = window.setInterval(() => {
-      setRemainingMs(computeRemaining());
-    }, 250);
+    const timer = window.setInterval(syncPhase, 250);
     return () => window.clearInterval(timer);
   }, [
+    liveState.stage,
+    liveState.responsesLocked,
     liveState.timerStatus,
     liveState.questionDeadlineAt,
+    liveState.questionTimeLimitSeconds,
     liveState.timerPausedRemainingMs,
+    liveState.readingDurationSeconds,
+    liveState.readingEndsAt,
+    liveState.pausedDuringReading,
+    liveState.readingPausedRemainingMs,
     serverOffsetMs,
   ]);
 
@@ -150,6 +168,7 @@ export function LiveQuizRoom({ initialSnapshot, onExitLiveRoom }: LiveQuizRoomPr
 
   const handleSubmitAnswer = async () => {
     if (!currentQuestion || selectedIdx === null || submitting || !user) return;
+    if (questionPhase === 'READING' && readingRemainingMs > 0) return;
     setSubmitting(true);
     setSubmitError(null);
     try {
@@ -268,19 +287,35 @@ export function LiveQuizRoom({ initialSnapshot, onExitLiveRoom }: LiveQuizRoomPr
   const hasSubmittedCurrent = Boolean(
     myCurrentResponse && currentQuestion && myCurrentResponse.questionId === currentQuestion.id
   );
+  const isReadingPhase =
+    liveState.stage === 'QUESTION_LIVE' &&
+    !liveState.responsesLocked &&
+    questionPhase === 'READING' &&
+    readingRemainingMs > 0;
+  const readingSecondsLeft = isReadingPhase ? Math.max(1, Math.ceil(readingRemainingMs / 1000)) : 0;
+  const readingTotalMs = Math.max(1000, (liveState.readingDurationSeconds || 1) * 1000);
   const canInteractWithOptions =
     liveState.status === 'LIVE' &&
     liveState.stage === 'QUESTION_LIVE' &&
     liveState.timerStatus === 'RUNNING' &&
     !liveState.responsesLocked &&
     !hasSubmittedCurrent &&
+    !isReadingPhase &&
     remainingMs > 0;
 
   const totalTimerMs = Math.max(1000, (liveState.questionTimeLimitSeconds || 45) * 1000);
-  const timerProgressPct = Math.max(0, Math.min(100, (remainingMs / totalTimerMs) * 100));
-  const timerCritical = liveState.timerStatus === 'RUNNING' && remainingMs > 0 && remainingMs <= 5_000;
-  const timerUrgent = liveState.timerStatus === 'RUNNING' && remainingMs <= 10_000;
-  const timerWarning = liveState.timerStatus === 'RUNNING' && remainingMs > 10_000 && remainingMs <= totalTimerMs * 0.4;
+  const timerProgressPct = isReadingPhase
+    ? Math.max(0, Math.min(100, (readingRemainingMs / readingTotalMs) * 100))
+    : Math.max(0, Math.min(100, (remainingMs / totalTimerMs) * 100));
+  const timerCritical =
+    !isReadingPhase && liveState.timerStatus === 'RUNNING' && remainingMs > 0 && remainingMs <= 5_000;
+  const timerUrgent =
+    !isReadingPhase && liveState.timerStatus === 'RUNNING' && remainingMs <= 10_000;
+  const timerWarning =
+    !isReadingPhase &&
+    liveState.timerStatus === 'RUNNING' &&
+    remainingMs > 10_000 &&
+    remainingMs <= totalTimerMs * 0.4;
 
   const securityModeLabel =
     integrity.securityMode === 'STRICT'
@@ -336,18 +371,22 @@ export function LiveQuizRoom({ initialSnapshot, onExitLiveRoom }: LiveQuizRoomPr
                     ? 'Locked'
                     : liveState.timerStatus === 'PAUSED'
                       ? 'Paused'
-                      : 'Time left'}
+                      : isReadingPhase
+                        ? 'Read the question'
+                        : 'Time left'}
                 </p>
                 <p
                   className={`font-mono text-xl font-semibold leading-tight tabular-nums ${
-                    timerUrgent
-                      ? 'text-rose-600 dark:text-rose-400'
-                      : timerWarning
-                        ? 'text-amber-700 dark:text-amber-300'
-                        : 'text-[#0F766E] dark:text-[#66D6CB]'
+                    isReadingPhase
+                      ? 'text-[#0F766E] dark:text-[#66D6CB]'
+                      : timerUrgent
+                        ? 'text-rose-600 dark:text-rose-400'
+                        : timerWarning
+                          ? 'text-amber-700 dark:text-amber-300'
+                          : 'text-[#0F766E] dark:text-[#66D6CB]'
                   }`}
                 >
-                  {formatClock(remainingMs)}
+                  {isReadingPhase ? `${readingSecondsLeft}s` : formatClock(remainingMs)}
                 </p>
               </div>
             )}
@@ -369,11 +408,13 @@ export function LiveQuizRoom({ initialSnapshot, onExitLiveRoom }: LiveQuizRoomPr
           <div className="h-1 w-full bg-[#111B20]/10 dark:bg-[#172329]">
             <div
               className={`h-full transition-[width] duration-200 ${
-                timerUrgent
-                  ? 'bg-rose-500'
-                  : timerWarning
-                    ? 'bg-amber-400'
-                    : 'bg-[#0F766E] dark:bg-[#66D6CB]'
+                isReadingPhase
+                  ? 'bg-[#3F6212] dark:bg-[#B9D96B]'
+                  : timerUrgent
+                    ? 'bg-rose-500'
+                    : timerWarning
+                      ? 'bg-amber-400'
+                      : 'bg-[#0F766E] dark:bg-[#66D6CB]'
               }`}
               style={{ width: `${timerProgressPct}%` }}
             />
@@ -462,6 +503,10 @@ export function LiveQuizRoom({ initialSnapshot, onExitLiveRoom }: LiveQuizRoomPr
 
       {/* MAIN LIVE ARENA */}
       <main className="relative z-20 mx-auto w-full max-w-3xl flex-1 px-4 py-5 pb-28 space-y-4">
+        {zoomTarget && (
+          <LiveQuizZoomPanel adapter={zoomAdapter} target={zoomTarget} />
+        )}
+
         {/* Quiz Start Broadcast Banner */}
         <AnimatePresence>
           {showStartSplash && (
@@ -617,24 +662,44 @@ export function LiveQuizRoom({ initialSnapshot, onExitLiveRoom }: LiveQuizRoomPr
             className="rounded-sm border border-[#111B20]/15 dark:border-[#75838A]/35 bg-white dark:bg-[#172329] p-6 sm:p-8 space-y-6 shadow-sm"
           >
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#111B20]/12 dark:border-[#75838A]/25 pb-3.5 text-xs">
-              <span className="font-mono font-semibold text-[#0F766E] dark:text-[#66D6CB] tabular-nums">
-                Question {String(liveState.currentQuestionIndex + 1).padStart(2, '0')} /{' '}
-                {String(activeData.totalQuestions).padStart(2, '0')}
-              </span>
+              <div className="flex items-center gap-3">
+                <span className="font-mono font-semibold text-[#0F766E] dark:text-[#66D6CB] tabular-nums">
+                  Question {String(liveState.currentQuestionIndex + 1).padStart(2, '0')} /{' '}
+                  {String(activeData.totalQuestions).padStart(2, '0')}
+                </span>
+                <span
+                  aria-live="polite"
+                  className={`font-sans text-[11px] font-semibold ${
+                    isReadingPhase
+                      ? 'text-[#3F6212] dark:text-[#B9D96B]'
+                      : liveState.stage === 'QUESTION_LIVE' && !liveState.responsesLocked
+                        ? 'text-[#0F766E] dark:text-[#66D6CB]'
+                        : 'text-[#5A6870] dark:text-[#93A0A6]'
+                  }`}
+                >
+                  {isReadingPhase
+                    ? `Read the question · ${readingSecondsLeft}`
+                    : liveState.stage === 'QUESTION_LIVE' && !liveState.responsesLocked
+                      ? 'Answering open'
+                      : 'Locked'}
+                </span>
+              </div>
               <div className="flex items-center gap-4 font-mono tabular-nums">
                 <span className="font-semibold text-[#3F6212] dark:text-[#B9D96B]">
                   +{currentQuestion.marks} marks
                 </span>
                 <span
                   className={
-                    timerUrgent
-                      ? 'font-semibold text-rose-600 dark:text-rose-400'
-                      : timerWarning
-                        ? 'font-semibold text-amber-700 dark:text-amber-300'
-                        : 'font-semibold text-[#111B20] dark:text-[#E8E8DE]'
+                    isReadingPhase
+                      ? 'font-semibold text-[#0F766E] dark:text-[#66D6CB]'
+                      : timerUrgent
+                        ? 'font-semibold text-rose-600 dark:text-rose-400'
+                        : timerWarning
+                          ? 'font-semibold text-amber-700 dark:text-amber-300'
+                          : 'font-semibold text-[#111B20] dark:text-[#E8E8DE]'
                   }
                 >
-                  {formatClock(remainingMs)}
+                  {isReadingPhase ? `Read: ${readingSecondsLeft}s` : formatClock(remainingMs)}
                 </span>
               </div>
             </div>
@@ -696,9 +761,13 @@ export function LiveQuizRoom({ initialSnapshot, onExitLiveRoom }: LiveQuizRoomPr
                     type="button"
                     role="radio"
                     aria-checked={isSelected}
+                    aria-disabled={!canInteractWithOptions}
                     disabled={!canInteractWithOptions}
                     whileTap={canInteractWithOptions ? { scale: 0.99 } : undefined}
-                    onClick={() => setSelectedIdx(idx)}
+                    onClick={() => {
+                      if (!canInteractWithOptions) return;
+                      setSelectedIdx(idx);
+                    }}
                     className={`type-quiz-option relative overflow-hidden flex w-full min-h-[58px] items-center gap-3.5 rounded-sm border px-4 py-3.5 text-left transition-colors focus-visible:outline-2 focus-visible:outline-[#0F766E] dark:focus-visible:outline-[#66D6CB] ${
                       isRevealedCorrect
                         ? 'border-[#3F6212] dark:border-[#B9D96B] bg-[#B9D96B]/25 dark:bg-[#B9D96B]/15 text-[#111B20] dark:text-[#E8E8DE] font-semibold'
@@ -706,7 +775,9 @@ export function LiveQuizRoom({ initialSnapshot, onExitLiveRoom }: LiveQuizRoomPr
                           ? 'border-rose-500 dark:border-rose-400 bg-rose-50 dark:bg-rose-500/15 text-rose-900 dark:text-rose-100 font-semibold'
                           : isSelected
                             ? 'border-[#0F766E] dark:border-[#66D6CB] bg-[#0F766E]/10 dark:bg-[#66D6CB]/15 text-[#111B20] dark:text-[#E8E8DE] font-semibold'
-                            : 'border-[#111B20]/15 dark:border-[#75838A]/35 bg-[#F4F5EF] dark:bg-[#111B20] text-[#111B20] dark:text-[#E8E8DE] hover:border-[#0F766E] dark:hover:border-[#66D6CB]/70 disabled:opacity-75'
+                            : isReadingPhase
+                              ? 'border-[#111B20]/15 dark:border-[#75838A]/35 bg-[#F4F5EF] dark:bg-[#111B20] text-[#111B20] dark:text-[#E8E8DE] opacity-90 cursor-wait'
+                              : 'border-[#111B20]/15 dark:border-[#75838A]/35 bg-[#F4F5EF] dark:bg-[#111B20] text-[#111B20] dark:text-[#E8E8DE] hover:border-[#0F766E] dark:hover:border-[#66D6CB]/70 disabled:opacity-75'
                     }`}
                   >
                     {revealedAnswer && (
@@ -815,7 +886,7 @@ export function LiveQuizRoom({ initialSnapshot, onExitLiveRoom }: LiveQuizRoomPr
                   Standing by for the Quiz Master to lock responses or advance...
                 </p>
               </div>
-            ) : liveState.responsesLocked || remainingMs === 0 ? (
+            ) : isReadingPhase ? null : liveState.responsesLocked || remainingMs === 0 ? (
               <div
                 role="status"
                 className="flex items-center justify-center gap-2 rounded-sm border border-amber-500/40 bg-amber-50 dark:border-amber-400/50 dark:bg-[#111B20] px-4 py-3.5 text-sm font-semibold text-amber-900 dark:text-amber-200"
@@ -841,10 +912,19 @@ export function LiveQuizRoom({ initialSnapshot, onExitLiveRoom }: LiveQuizRoomPr
                 type="button"
                 disabled={!canInteractWithOptions || selectedIdx === null || submitting}
                 onClick={() => void handleSubmitAnswer()}
-                className="inline-flex min-h-[50px] w-full items-center justify-center gap-2 rounded-sm bg-[#B9D96B] px-5 text-sm font-bold text-[#111B20] hover:brightness-105 disabled:opacity-35 transition-all"
+                className="inline-flex min-h-[50px] w-full items-center justify-center gap-2 rounded-sm bg-[#B9D96B] px-5 text-sm font-bold text-[#111B20] hover:brightness-105 disabled:opacity-45 transition-all"
               >
-                <Send className="h-4 w-4" aria-hidden="true" />
-                {submitting ? 'Submitting answer...' : 'Lock in & submit answer'}
+                {isReadingPhase ? (
+                  <>
+                    <Clock className="h-4 w-4" aria-hidden="true" />
+                    {`Read the question — answering opens in ${readingSecondsLeft}s`}
+                  </>
+                ) : (
+                  <>
+                    <Send className="h-4 w-4" aria-hidden="true" />
+                    {submitting ? 'Submitting answer...' : 'Lock in & submit answer'}
+                  </>
+                )}
               </button>
             )}
           </div>

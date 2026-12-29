@@ -234,7 +234,6 @@ test('SET_QUESTION_TIME_LIMIT preserves assigned QM live edits, blocks cross-qui
     id,
     title: `Quiz ${id}`,
     shortDescription: '',
-    detailedDescription: '',
     organizingCommittee: 'IMA MSN',
     category: 'General',
     competitionScope: 'NATIONAL_COUNCIL',

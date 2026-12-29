@@ -30,6 +30,7 @@ import {
   type ParticipantQuizSummary,
 } from '../../shared/quizFeeds';
 import { getIntegrityPolicyForSecurityMode } from '../../shared/integrity';
+import { normalizeReadingTimeSeconds } from '../../shared/liveEngine';
 import { formatMaskedMobile } from '../../shared/mobilePii';
 import { evaluateExamReadiness } from '../../shared/readiness';
 import { batchDecryptMobilesPaginated } from './piiService';
@@ -660,6 +661,10 @@ export async function updateQuizConfig(
       Number(incomingConfig.defaultQuestionTimerSeconds) >= 10
         ? Math.floor(Number(incomingConfig.defaultQuestionTimerSeconds))
         : quiz.config.defaultQuestionTimerSeconds,
+    readingTimeSeconds:
+      incomingConfig.readingTimeSeconds !== undefined
+        ? normalizeReadingTimeSeconds(incomingConfig.readingTimeSeconds)
+        : normalizeReadingTimeSeconds(quiz.config.readingTimeSeconds),
     randomizeQuestions:
       typeof incomingConfig.randomizeQuestions === 'boolean'
         ? incomingConfig.randomizeQuestions

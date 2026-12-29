@@ -58,6 +58,7 @@ import {
   exportQuizResultsXlsx,
   saveWebinarJoinLink,
 } from '../services/eventService';
+import { configureEventZoom, type ZoomConfigurePayload } from '../services/zoomService';
 import {
   exportIntegrityReportCsv,
   listAdminIntegritySummariesPage,
@@ -520,6 +521,9 @@ export function AdminDashboard({ onNavigate }: AdminDashboardProps) {
     }
     if (savedEventId && payload.eventType === 'WEBINAR' && rawJoinUrl) {
       await saveWebinarJoinLink(savedEventId, rawJoinUrl);
+    }
+    if (savedEventId && payload.eventType === 'WEBINAR' && payload.zoomSetup) {
+      await configureEventZoom(savedEventId, payload.zoomSetup as ZoomConfigurePayload);
     }
     await Promise.all([loadAllData(), refreshStatus()]);
   };

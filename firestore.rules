@@ -668,7 +668,10 @@ service cloud.firestore {
         || (existing().status in ['PUBLISHED', 'READY', 'LIVE', 'PAUSED', 'COMPLETED'])
         || (isQuizMaster() && request.auth.uid in existing().assignedQuizMasterIds);
 
-      allow create: if isValidId(quizId) && isValidQuizPayload(incoming()) && isGlobalAdmin();
+      allow create: if isValidId(quizId)
+        && isValidQuizPayload(incoming())
+        && !('detailedDescription' in incoming())
+        && isGlobalAdmin();
       allow delete: if isValidId(quizId) && isGlobalAdmin();
 
       // Assigned Quiz Masters may update quiz configuration & draft question count ONLY
@@ -676,7 +679,12 @@ service cloud.firestore {
       // the authoritative Worker endpoint (`SET_QUESTION_TIME_LIMIT`).
       // Lifecycle transitions (READY/LIVE/PAUSED/COMPLETED), registeredCount, and
       // resultApprovalStatus are enforced server-side via the Cloudflare Worker.
-      allow update: if isValidId(quizId) && (
+      // Legacy `detailedDescription` may be removed on update, never added or changed.
+      allow update: if isValidId(quizId)
+        && (!('detailedDescription' in incoming())
+            || ('detailedDescription' in existing()
+                && incoming().detailedDescription == existing().detailedDescription))
+        && (
         (isGlobalAdmin() && isValidQuizPayload(incoming()))
         || (isAssignedQuizMaster(quizId)
             && isValidQuizPayload(incoming())

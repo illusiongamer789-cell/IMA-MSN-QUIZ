@@ -8,6 +8,10 @@ import {
 } from '../../../shared/events';
 import { parseAndValidateFlyerUrl } from '../../../shared/flyerUrl';
 import { SECURITY_MODE_PRESETS } from '../../../shared/integrity';
+import {
+  normalizeReadingTimeSeconds,
+  READING_TIME_OPTIONS,
+} from '../../../shared/liveEngine';
 import { normalizePhotoCrop } from '../../../shared/photoCrop';
 import type {
   EventCoordinatorAssignment,
@@ -18,6 +22,7 @@ import type {
   PublicUser,
   QuizEvent,
   QuizStatus,
+  ReadingTimeSeconds,
   WebinarPlatform,
 } from '../../../shared/types';
 import { useAuth } from '../../context/AuthContext';
@@ -45,9 +50,6 @@ export function EventFormModal({
   const [eventType, setEventType] = useState<EventType>(() => getEffectiveEventType(initialQuiz));
   const [title, setTitle] = useState(initialQuiz?.title ?? '');
   const [shortDescription, setShortDescription] = useState(initialQuiz?.shortDescription ?? '');
-  const [detailedDescription, setDetailedDescription] = useState(
-    initialQuiz?.detailedDescription ?? ''
-  );
   const [organizingCommittee, setOrganizingCommittee] = useState(
     initialQuiz?.organizingCommittee ?? 'IMA MSN National Council 2026'
   );
@@ -110,6 +112,9 @@ export function EventFormModal({
   const [securityMode, setSecurityMode] = useState<ExaminationSecurityMode>(
     initialQuiz?.config.securityMode ?? initialQuiz?.config.integrityPolicy.securityMode ?? 'ENHANCED'
   );
+  const [readingTimeSeconds, setReadingTimeSeconds] = useState<ReadingTimeSeconds>(() =>
+    normalizeReadingTimeSeconds(initialQuiz?.config.readingTimeSeconds)
+  );
 
   // Quiz assignments
   const [assignedQuizMasterIds, setAssignedQuizMasterIds] = useState<string[]>(
@@ -129,6 +134,11 @@ export function EventFormModal({
   );
   const [webinarEndTime, setWebinarEndTime] = useState(initialQuiz?.webinarConfig?.endTime ?? '');
   const [webinarJoinUrl, setWebinarJoinUrl] = useState('');
+  const [zoomMeetingNumber, setZoomMeetingNumber] = useState(
+    initialQuiz?.webinarConfig?.externalMeetingId ?? ''
+  );
+  const [zoomMeetingPassword, setZoomMeetingPassword] = useState('');
+  const [zoomAutoCreate, setZoomAutoCreate] = useState(false);
   const [webinarHostIds, setWebinarHostIds] = useState<string[]>(
     initialQuiz?.webinarConfig?.hostIds ?? []
   );
@@ -337,7 +347,6 @@ export function EventFormModal({
           eventType,
           title,
           shortDescription,
-          detailedDescription,
           organizingCommittee,
           category,
           competitionScope,
@@ -364,6 +373,7 @@ export function EventFormModal({
           removeFlyer: !flyerUrl.trim(),
           status: overrideStatus ?? status,
           securityMode,
+          ...(eventType === 'QUIZ' ? { readingTimeSeconds } : {}),
           assignedQuizMasterIds: eventType === 'QUIZ' ? assignedQuizMasterIds : [],
           quizCoordinatorIds: eventType === 'QUIZ' ? quizCoordinatorIds : [],
           coordinatorDirectory: buildCoordinatorDirectory(),
@@ -379,6 +389,17 @@ export function EventFormModal({
                   coordinatorIds: webinarCoordinatorIds,
                 },
                 webinarJoinUrl: webinarJoinUrl.trim() || undefined,
+                zoomSetup:
+                  webinarPlatform === 'ZOOM' && (zoomAutoCreate || zoomMeetingNumber.trim())
+                    ? zoomAutoCreate
+                      ? { action: 'CREATE' as const }
+                      : {
+                          action: 'LINK_EXISTING' as const,
+                          meetingNumber: zoomMeetingNumber.trim(),
+                          meetingPassword: zoomMeetingPassword.trim() || undefined,
+                          joinUrl: webinarJoinUrl.trim() || undefined,
+                        }
+                    : undefined,
               }
             : {}),
           ...(eventType === 'OFFLINE'
@@ -580,19 +601,6 @@ export function EventFormModal({
                 className={inputClass}
               />
             </div>
-
-            <div className="sm:col-span-2">
-              <label htmlFor="ev-detailed" className={labelClass}>
-                Detailed Description
-              </label>
-              <textarea
-                id="ev-detailed"
-                rows={3}
-                value={detailedDescription}
-                onChange={(e) => setDetailedDescription(e.target.value)}
-                className={textareaClass}
-              />
-            </div>
           </section>
 
           {/* Dynamic Event-Type Configuration Panel */}
@@ -629,13 +637,33 @@ export function EventFormModal({
                   />
                 </div>
                 <div>
-                  <p className={labelClass}>Exam Integrity</p>
-                  <p className="mt-2 text-[11px] leading-relaxed text-[#3E4D54] dark:text-[#A6B1B6]">
-                    Quiz registrations require the official Examination Integrity &amp; Fair-Play
-                    consent workflow.
+                  <label htmlFor="ev-reading-time" className={labelClass}>
+                    Question Reading Time
+                  </label>
+                  <select
+                    id="ev-reading-time"
+                    value={readingTimeSeconds}
+                    onChange={(e) =>
+                      setReadingTimeSeconds(normalizeReadingTimeSeconds(e.target.value))
+                    }
+                    className={inputClass}
+                  >
+                    {READING_TIME_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                  <p className="mt-1 text-[11px] leading-snug text-[#3E4D54] dark:text-[#A6B1B6]">
+                    Additional countdown before answering unlocks (does not reduce answering time).
                   </p>
                 </div>
               </div>
+
+              <p className="text-[11px] leading-relaxed text-[#3E4D54] dark:text-[#A6B1B6]">
+                Exam Integrity: Quiz registrations require the official Examination Integrity &amp;
+                Fair-Play consent workflow.
+              </p>
 
               <div className="grid grid-cols-1 gap-3 sm:gap-4 sm:grid-cols-2">
                 <UserSearchMultiSelect
@@ -790,6 +818,56 @@ export function EventFormModal({
                   }
                   className={`${inputClass} font-mono text-xs`}
                 />
+                {webinarPlatform === 'ZOOM' && (
+                  <div className="mt-3 rounded-sm border border-[#0F766E]/25 bg-[#F4F5EF] dark:bg-[#111B20] p-3 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-xs font-semibold text-[#111B20] dark:text-[#E8E8DE]">
+                        Zoom Meeting SDK Integration (reuses server credentials)
+                      </p>
+                      <label className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[#3E4D54] dark:text-[#A6B1B6] cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={zoomAutoCreate}
+                          onChange={(e) => setZoomAutoCreate(e.target.checked)}
+                          className="h-3.5 w-3.5 accent-[#0F766E]"
+                        />
+                        Auto-create meeting via Server-to-Server OAuth on save
+                      </label>
+                    </div>
+                    {!zoomAutoCreate && (
+                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                        <div>
+                          <label htmlFor="ev-zoom-mn" className={labelClass}>
+                            Zoom Meeting Number (9–12 digits, optional)
+                          </label>
+                          <input
+                            id="ev-zoom-mn"
+                            type="text"
+                            inputMode="numeric"
+                            value={zoomMeetingNumber}
+                            onChange={(e) => setZoomMeetingNumber(e.target.value)}
+                            placeholder="e.g. 812 3456 7890"
+                            className={`${inputClass} font-mono text-xs`}
+                          />
+                        </div>
+                        <div>
+                          <label htmlFor="ev-zoom-pw" className={labelClass}>
+                            Meeting Passcode (stored Worker-only, never exposed)
+                          </label>
+                          <input
+                            id="ev-zoom-pw"
+                            type="password"
+                            autoComplete="new-password"
+                            value={zoomMeetingPassword}
+                            onChange={(e) => setZoomMeetingPassword(e.target.value)}
+                            placeholder="Leave blank to keep existing passcode"
+                            className={`${inputClass} font-mono text-xs`}
+                          />
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
                 {webinarPlatform === 'YOUTUBE_LIVE' && (
                   <p className="mt-1 text-[11px] text-amber-800 dark:text-amber-300">
                     Note: YouTube Live does not supply automated per-participant attendance logs. Use

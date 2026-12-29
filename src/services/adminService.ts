@@ -33,6 +33,7 @@ import {
   getEffectiveEventType,
   sanitizeCoordinatorDirectory,
 } from '../../shared/events';
+import { normalizeReadingTimeSeconds } from '../../shared/liveEngine';
 import { parseAndValidateFlyerUrl } from '../../shared/flyerUrl';
 import { DEFAULT_INTEGRITY_POLICY } from '../../shared/integrity';
 import { getIntegrityPolicyForSecurityMode } from '../../shared/integrity';
@@ -96,7 +97,8 @@ export interface EnrichedAdminQuiz extends QuizEvent {
 
 function createDefaultExamConfig(
   durationMinutes: number,
-  securityMode: ExaminationSecurityMode = 'ENHANCED'
+  securityMode: ExaminationSecurityMode = 'ENHANCED',
+  readingTimeSeconds: 0 | 3 | 5 = 0
 ): ExaminationConfig {
   const totalSec = Math.max(60, Math.round(durationMinutes * 60));
   const integrityPolicy = getIntegrityPolicyForSecurityMode(securityMode);
@@ -105,6 +107,7 @@ function createDefaultExamConfig(
     securityMode,
     totalDurationSeconds: totalSec,
     defaultQuestionTimerSeconds: 45,
+    readingTimeSeconds,
     randomizeQuestions: false,
     randomizeOptions: false,
     allowRevisiting: securityMode !== 'STRICT',
@@ -1051,8 +1054,6 @@ export async function createQuizEvent(
     eventType,
     title,
     shortDescription: typeof body.shortDescription === 'string' ? body.shortDescription.trim() : '',
-    detailedDescription:
-      typeof body.detailedDescription === 'string' ? body.detailedDescription.trim() : '',
     organizingCommittee:
       typeof body.organizingCommittee === 'string' && body.organizingCommittee.trim()
         ? body.organizingCommittee.trim()
@@ -1104,7 +1105,11 @@ export async function createQuizEvent(
     coordinatorDirectory,
     ...(webinarConfig ? { webinarConfig } : {}),
     ...(offlineConfig ? { offlineConfig } : {}),
-    config: createDefaultExamConfig(durationMinutes, requestedSecurityMode),
+    config: createDefaultExamConfig(
+      durationMinutes,
+      requestedSecurityMode,
+      normalizeReadingTimeSeconds(body.readingTimeSeconds)
+    ),
     startedAt: null,
     pausedAt: null,
     endedAt: null,
@@ -1329,8 +1334,12 @@ export async function updateQuizEvent(
         }
       : quiz.offlineConfig;
 
+  const { detailedDescription: _legacyDetailedDescription, ...quizWithoutLegacyDescription } =
+    quiz as QuizEvent & { detailedDescription?: unknown };
+  void _legacyDetailedDescription;
+
   const updated: QuizEvent = {
-    ...quiz,
+    ...quizWithoutLegacyDescription,
     eventType: nextEventType,
     title:
       typeof body.title === 'string' && body.title.trim().length >= 3
@@ -1340,10 +1349,6 @@ export async function updateQuizEvent(
       typeof body.shortDescription === 'string'
         ? body.shortDescription.trim()
         : quiz.shortDescription,
-    detailedDescription:
-      typeof body.detailedDescription === 'string'
-        ? body.detailedDescription.trim()
-        : quiz.detailedDescription,
     organizingCommittee:
       typeof body.organizingCommittee === 'string'
         ? body.organizingCommittee.trim()
@@ -1433,6 +1438,10 @@ export async function updateQuizEvent(
           body.durationMinutes !== undefined
             ? Math.max(60, Math.round(nextDurationMinutes * 60))
             : quiz.config.totalDurationSeconds,
+        readingTimeSeconds:
+          body.readingTimeSeconds !== undefined
+            ? normalizeReadingTimeSeconds(body.readingTimeSeconds)
+            : normalizeReadingTimeSeconds(quiz.config.readingTimeSeconds),
       };
     })(),
     updatedAt: Date.now(),

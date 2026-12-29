@@ -232,12 +232,15 @@ export interface IntegrityPolicyConfig {
   eventWeights?: Partial<Record<IntegrityEventType, number>>;
 }
 
+export type ReadingTimeSeconds = 0 | 3 | 5;
+
 // Examination configuration inside "quizzes"
 export interface ExaminationConfig {
   mode: ExaminationMode;
   securityMode?: ExaminationSecurityMode;
   totalDurationSeconds: number;
   defaultQuestionTimerSeconds: number;
+  readingTimeSeconds?: ReadingTimeSeconds;
   randomizeQuestions: boolean;
   randomizeOptions: boolean;
   allowRevisiting: boolean;
@@ -276,6 +279,13 @@ export interface EventCoordinatorAssignment {
 
 export type WebinarPlatform = 'ZOOM' | 'YOUTUBE_LIVE' | 'OTHER';
 
+export type ZoomMeetingLifecycleStatus =
+  | 'NOT_CONFIGURED'
+  | 'SCHEDULED'
+  | 'STARTING'
+  | 'LIVE'
+  | 'ENDED';
+
 export interface WebinarConfig {
   platform: WebinarPlatform;
   date: string;
@@ -289,6 +299,11 @@ export interface WebinarConfig {
   externalProvider?: string;
   sdkEnabled?: boolean;
   recordingUrl?: string;
+  zoomMeetingStatus?: ZoomMeetingLifecycleStatus;
+  zoomStartedAt?: number | null;
+  zoomEndedAt?: number | null;
+  zoomStartedBy?: string | null;
+  zoomMode?: 'MEETING' | 'WEBINAR';
 }
 
 // Collection: "event_private" (Worker-only — NEVER readable/writable by browsers)
@@ -297,8 +312,18 @@ export interface EventPrivateRecord {
   joinUrl?: string;
   meetingPassword?: string;
   hostKey?: string;
+  zoomMeetingNumber?: string;
   zoomWebinarUuid?: string;
   zoomSdkAccountRef?: string;
+  zoomHostUserId?: string;
+  zoomAlternativeHostEmails?: string[];
+  zoomMeetingStatus?: ZoomMeetingLifecycleStatus;
+  zoomStartedAt?: number | null;
+  zoomEndedAt?: number | null;
+  zoomStartedBy?: string | null;
+  zoomStartLockAt?: number | null;
+  zoomLastActionKey?: string | null;
+  zoomCreatedViaApi?: boolean;
   updatedBy?: string;
   updatedAt: number;
 }
@@ -323,7 +348,6 @@ export interface QuizEvent {
   eventType?: EventType;
   title: string;
   shortDescription: string;
-  detailedDescription: string;
   organizingCommittee: string;
   category: string;
   competitionScope: 'NATIONAL_COUNCIL' | 'STATE_LEVEL' | 'INTERCOLLEGE';
@@ -456,7 +480,12 @@ export interface RegistrationRecord {
 
 export type AttendanceStatus = 'ATTENDED' | 'PARTIALLY_ATTENDED' | 'ABSENT' | 'NOT_VERIFIED';
 
-export type AttendanceSource = 'MANUAL' | 'CSV_IMPORT' | 'ZOOM_WEBHOOK' | 'NOT_AVAILABLE';
+export type AttendanceSource =
+  | 'MANUAL'
+  | 'CSV_IMPORT'
+  | 'ZOOM_WEBHOOK'
+  | 'ZOOM_MEETING_SDK'
+  | 'NOT_AVAILABLE';
 
 export interface AttendanceSessionSpan {
   joinedAt: number;
@@ -766,7 +795,13 @@ export interface LiveQuizSessionState {
   skippedQuestionIds: string[];
   questionTimeLimitSeconds: number;
   questionReleasedAt: number | null; // Server timestamp
-  questionDeadlineAt: number | null; // Server-authoritative deadline
+  questionDeadlineAt: number | null; // Server-authoritative deadline (after readingEndsAt when reading time is enabled)
+  readingDurationSeconds?: number; // 0 (Off), 3, or 5 seconds
+  readingStartedAt?: number | null; // Server timestamp when reading phase began
+  readingEndsAt?: number | null; // Server timestamp when reading phase ends and answering opens
+  answeringStartedAt?: number | null; // Server timestamp when answering phase began
+  pausedDuringReading?: boolean;
+  readingPausedRemainingMs?: number | null;
   timerStatus: LiveTimerStatus;
   timerPausedRemainingMs: number | null;
   timerTotalPausedMs: number;
@@ -802,8 +837,12 @@ export interface LiveResponseRecord {
   batchYear: string;
   selectedOptionIndex: number;
   releasedAt: number;
+  readingDurationSeconds?: number;
+  readingStartedAt?: number | null;
+  readingEndsAt?: number | null;
+  answeringStartedAt?: number | null;
   submittedAt: number; // Server timestamp
-  responseTimeMs: number; // Server-computed effective response time (excludes paused time)
+  responseTimeMs: number; // Server-computed effective answering time (excludes reading & paused time)
   isCorrect: boolean;
   awardedMarks: number;
   maxMarks: number;

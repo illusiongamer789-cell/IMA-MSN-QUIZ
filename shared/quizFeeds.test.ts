@@ -50,7 +50,6 @@ function makeQuiz(overrides: Partial<ParticipantQuizSummary> & { id: string }): 
     id: overrides.id,
     title: overrides.title ?? `Quiz ${overrides.id}`,
     shortDescription: 'National Council medical quiz.',
-    detailedDescription: 'Detailed description of the medical quiz.',
     organizingCommittee: 'IMA MSN National Council 2026',
     category: 'Clinical Medicine',
     competitionScope: 'NATIONAL_COUNCIL',

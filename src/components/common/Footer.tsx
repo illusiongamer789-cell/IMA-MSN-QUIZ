@@ -61,6 +61,13 @@ export function Footer({ onNavigate }: FooterProps) {
             >
               Contact Us
             </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('/fairplay')}
+              className="inline-flex min-h-[44px] items-center justify-start text-sm font-semibold text-[#0F766E] underline-offset-4 hover:text-[#111B20] hover:underline whitespace-nowrap shrink-0 transition-colors dark:text-[#66D6CB] dark:hover:text-[#E8E8DE]"
+            >
+              Fairplay Policy
+            </button>
             <a
               href="https://ima-india.org/msn/"
               target="_blank"

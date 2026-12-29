@@ -53,7 +53,6 @@ function seedLiveDisputeFixture(store: MockFirestoreStore, now: number) {
     id: quizId,
     title: 'Dispute Resolution Live Quiz',
     shortDescription: 'Test',
-    detailedDescription: 'Test',
     organizingCommittee: 'IMA MSN',
     category: 'General Medicine',
     competitionScope: 'NATIONAL_COUNCIL',

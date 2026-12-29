@@ -5,7 +5,9 @@ import {
   computeLiveDistribution,
   createInitialLiveState,
   gradeLiveResponse,
+  normalizeReadingTimeSeconds,
   recomputeLiveLeaderboard,
+  resolveLiveQuestionPhase,
   toggleDisplayLeaderboardState,
   validateLiveSubmissionWindow,
 } from './liveEngine';
@@ -365,4 +367,164 @@ test('recomputeLiveLeaderboard excludes disregarded questions and restores them 
   assert.equal(restoredBoard[0].incorrectCount, 1);
   assert.equal(restoredBoard[0].answeredCount, 2);
 });
+
+test('normalizeReadingTimeSeconds allows only 0, 3, and 5 seconds and defaults invalid inputs to 0', () => {
+  assert.equal(normalizeReadingTimeSeconds(0), 0);
+  assert.equal(normalizeReadingTimeSeconds(3), 3);
+  assert.equal(normalizeReadingTimeSeconds(5), 5);
+  assert.equal(normalizeReadingTimeSeconds('3'), 3);
+  assert.equal(normalizeReadingTimeSeconds('5'), 5);
+  assert.equal(normalizeReadingTimeSeconds(undefined), 0);
+  assert.equal(normalizeReadingTimeSeconds(null), 0);
+  assert.equal(normalizeReadingTimeSeconds(10), 0);
+  assert.equal(normalizeReadingTimeSeconds(-3), 0);
+  assert.equal(normalizeReadingTimeSeconds('abc'), 0);
+  assert.equal(normalizeReadingTimeSeconds(Number.NaN), 0);
+});
+
+test('resolveLiveQuestionPhase transitions accurately across Off, 3s, 5s, pause, delayed load, and lock', () => {
+  const base = {
+    ...createInitialLiveState('quiz_r', 30, false, 1_000),
+    status: 'LIVE' as const,
+    stage: 'QUESTION_LIVE' as const,
+    currentQuestionIndex: 0,
+    currentQuestionId: 'q1',
+    timerStatus: 'RUNNING' as const,
+  };
+
+  // Off (0s): immediately answering
+  const offState = {
+    ...base,
+    readingDurationSeconds: 0 as const,
+    readingStartedAt: null,
+    readingEndsAt: null,
+    answeringStartedAt: 10_000,
+    questionDeadlineAt: 40_000,
+  };
+  const offPhase = resolveLiveQuestionPhase(offState, 10_000);
+  assert.equal(offPhase.phase, 'ANSWERING');
+  assert.equal(offPhase.readingRemainingMs, 0);
+  assert.equal(offPhase.answeringRemainingMs, 30_000);
+
+  // 3s reading phase mid-way
+  const read3 = {
+    ...base,
+    readingDurationSeconds: 3 as const,
+    readingStartedAt: 10_000,
+    readingEndsAt: 13_000,
+    answeringStartedAt: 13_000,
+    questionDeadlineAt: 43_000,
+  };
+  const midRead3 = resolveLiveQuestionPhase(read3, 11_200);
+  assert.equal(midRead3.phase, 'READING');
+  assert.equal(midRead3.readingRemainingMs, 1_800);
+  assert.equal(midRead3.answeringRemainingMs, 30_000);
+
+  // Exact boundary (now === readingEndsAt): transitions to full answering duration
+  const boundary3 = resolveLiveQuestionPhase(read3, 13_000);
+  assert.equal(boundary3.phase, 'ANSWERING');
+  assert.equal(boundary3.readingRemainingMs, 0);
+  assert.equal(boundary3.answeringRemainingMs, 30_000);
+
+  // 5s delayed client load past reading phase: joins ANSWERING with reduced remaining time (no extra time)
+  const read5 = {
+    ...base,
+    readingDurationSeconds: 5 as const,
+    readingStartedAt: 10_000,
+    readingEndsAt: 15_000,
+    answeringStartedAt: 15_000,
+    questionDeadlineAt: 45_000,
+  };
+  const delayed = resolveLiveQuestionPhase(read5, 22_000);
+  assert.equal(delayed.phase, 'ANSWERING');
+  assert.equal(delayed.readingRemainingMs, 0);
+  assert.equal(delayed.answeringRemainingMs, 23_000);
+
+  // Paused during reading: preserves reading remaining AND full answering duration
+  const pausedRead = {
+    ...read5,
+    timerStatus: 'PAUSED' as const,
+    pausedDuringReading: true,
+    readingPausedRemainingMs: 2_600,
+    timerPausedRemainingMs: 30_000,
+    questionDeadlineAt: null,
+  };
+  const pausedReadPhase = resolveLiveQuestionPhase(pausedRead, 99_000);
+  assert.equal(pausedReadPhase.phase, 'READING');
+  assert.equal(pausedReadPhase.readingRemainingMs, 2_600);
+  assert.equal(pausedReadPhase.answeringRemainingMs, 30_000);
+
+  // Paused during answering: stays in ANSWERING with frozen remaining ms
+  const pausedAns = {
+    ...read5,
+    timerStatus: 'PAUSED' as const,
+    pausedDuringReading: false,
+    readingPausedRemainingMs: null,
+    timerPausedRemainingMs: 14_500,
+    questionDeadlineAt: null,
+  };
+  const pausedAnsPhase = resolveLiveQuestionPhase(pausedAns, 99_000);
+  assert.equal(pausedAnsPhase.phase, 'ANSWERING');
+  assert.equal(pausedAnsPhase.readingRemainingMs, 0);
+  assert.equal(pausedAnsPhase.answeringRemainingMs, 14_500);
+
+  // Locked overrides reading/answering
+  const lockedPhase = resolveLiveQuestionPhase({ ...read5, responsesLocked: true }, 11_000);
+  assert.equal(lockedPhase.phase, 'LOCKED');
+});
+
+test('validateLiveSubmissionWindow blocks premature submissions during reading phase without locking', () => {
+  const live = {
+    ...createInitialLiveState('quiz_r', 30, false, 1_000),
+    status: 'LIVE' as const,
+    stage: 'QUESTION_LIVE' as const,
+    currentQuestionIndex: 0,
+    currentQuestionId: 'q1',
+    questionReleasedAt: 10_000,
+    readingDurationSeconds: 5 as const,
+    readingStartedAt: 10_000,
+    readingEndsAt: 15_000,
+    answeringStartedAt: 15_000,
+    questionDeadlineAt: 45_000,
+    timerStatus: 'RUNNING' as const,
+  };
+
+  const duringReading = validateLiveSubmissionWindow({
+    liveState: live,
+    questionId: 'q1',
+    now: 14_999,
+  });
+  assert.equal(duringReading.allowed, false);
+  assert.equal(duringReading.isReadingPhase, true);
+  assert.equal(duringReading.shouldLockExpired, undefined);
+
+  const exactOpen = validateLiveSubmissionWindow({
+    liveState: live,
+    questionId: 'q1',
+    now: 15_000,
+  });
+  assert.equal(exactOpen.allowed, true);
+
+  const afterGrace = validateLiveSubmissionWindow({
+    liveState: live,
+    questionId: 'q1',
+    now: 47_000,
+  });
+  assert.equal(afterGrace.allowed, false);
+  assert.equal(afterGrace.shouldLockExpired, true);
+});
+
+test('computeEffectiveResponseTimeMs excludes reading phase and answering pauses', () => {
+  // Question released at 10s, 5s reading ends at 15s, paused 4s during answering, submitted at 26s
+  // Effective answering time = 26 - 15 - 4 = 7s (7000ms)
+  const ms = computeEffectiveResponseTimeMs({
+    releasedAt: 10_000,
+    answeringStartedAt: 15_000,
+    submittedAt: 26_000,
+    timerTotalPausedMs: 4_000,
+    timeLimitSeconds: 30,
+  });
+  assert.equal(ms, 7_000);
+});
+
 

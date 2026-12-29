@@ -106,7 +106,6 @@ function seedQuizFixture(options: {
     id: quizId,
     title: `Quiz ${quizId}`,
     shortDescription: 'Test',
-    detailedDescription: 'Test',
     organizingCommittee: 'IMA MSN',
     category: 'General',
     competitionScope: 'NATIONAL_COUNCIL',

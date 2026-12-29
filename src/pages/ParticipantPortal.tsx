@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { motion } from 'motion/react';
 import {
   Award,
@@ -49,6 +49,7 @@ import { FlyerImage } from '../components/common/FlyerImage';
 import { TabletNoticeBanner, useIsTabletSuspected } from '../components/common/TabletNoticeBanner';
 import { ExamRoom, type ExamStartPayload } from '../components/participant/ExamRoom';
 import { IntegrityConsentModal } from '../components/participant/IntegrityConsentModal';
+import { LiveQuizZoomPanel, type LiveZoomSessionTarget } from '../components/live/LiveQuizZoomPanel';
 import { LiveQuizRoom } from '../components/participant/LiveQuizRoom';
 import { ParticipantDashboardTour } from '../components/participant/ParticipantDashboardTour';
 import { ParticipantProfileModal } from '../components/participant/ParticipantProfileModal';
@@ -172,11 +173,32 @@ export function ParticipantPortal({ onExamActiveChange, onNavigate }: Participan
     user?.role,
   ]);
 
+  const liveZoomTarget = useMemo<LiveZoomSessionTarget | null>(() => {
+    if (!activeLiveSnapshot || !user) return null;
+    const quizId = activeLiveSnapshot.quiz.id;
+    const allFeedItems = feed
+      ? [...feed.liveQuizzes, ...feed.upcomingQuizzes, ...feed.previousQuizzes]
+      : [];
+    const matched =
+      (lobbyQuiz && lobbyQuiz.id === quizId ? lobbyQuiz : null) ??
+      allFeedItems.find((q) => q.id === quizId) ??
+      null;
+    const wc = matched?.webinarConfig;
+    if (!wc?.sdkEnabled && wc?.zoomMeetingStatus !== 'LIVE') return null;
+    return {
+      quizId,
+      mode: 'MEETING_SDK',
+      meetingNumber: wc.externalMeetingId,
+      userName: user.fullName || user.participantId || 'Participant',
+    };
+  }, [activeLiveSnapshot?.quiz.id, feed, lobbyQuiz, user?.fullName, user?.participantId]);
+
   // Primary experience: Host-Controlled Live Quiz Room
   if (activeLiveSnapshot) {
     return (
       <LiveQuizRoom
         initialSnapshot={activeLiveSnapshot}
+        zoomTarget={liveZoomTarget}
         onExitLiveRoom={() => {
           setActiveLiveSnapshot(null);
           setLobbyQuiz(null);
@@ -1166,9 +1188,9 @@ export function ParticipantPortal({ onExamActiveChange, onNavigate }: Participan
                 </div>
               )}
 
-              {(selectedDetail.detailedDescription || selectedDetail.shortDescription) && (
+              {selectedDetail.shortDescription && (
                 <p className="type-body text-[#3E4D54] dark:text-[#E8E8DE]/85">
-                  {selectedDetail.detailedDescription || selectedDetail.shortDescription}
+                  {selectedDetail.shortDescription}
                 </p>
               )}
 
@@ -1213,26 +1235,42 @@ export function ParticipantPortal({ onExamActiveChange, onNavigate }: Participan
                       : ''}
                   </p>
                   {selectedDetail.isRegistered ? (
-                    revealedJoinLink?.eventId === selectedDetail.id ? (
-                      <a
-                        href={revealedJoinLink.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex min-h-[38px] items-center gap-1.5 rounded-sm bg-[#0F766E] px-4 text-xs font-semibold text-white hover:bg-[#0D9488]"
-                      >
-                        <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-                        Open Protected Webinar Link
-                      </a>
-                    ) : (
-                      <button
-                        type="button"
-                        disabled={loadingJoinLink}
-                        onClick={() => void handleFetchJoinLink(selectedDetail.id)}
-                        className="inline-flex min-h-[36px] items-center gap-1.5 rounded-sm bg-[#0F766E] px-3.5 text-xs font-semibold text-white disabled:opacity-60"
-                      >
-                        {loadingJoinLink ? 'Verifying access...' : 'Access Joining Link'}
-                      </button>
-                    )
+                    <div className="space-y-2.5">
+                      {(selectedDetail.webinarConfig?.platform ?? 'ZOOM') === 'ZOOM' &&
+                        selectedDetail.webinarConfig?.sdkEnabled && (
+                          <LiveQuizZoomPanel
+                            connectLabel="Join Webinar in Portal"
+                            meetingStatus={selectedDetail.webinarConfig?.zoomMeetingStatus}
+                            trackAttendance={true}
+                            target={{
+                              quizId: selectedDetail.id,
+                              mode: 'MEETING_SDK',
+                              meetingNumber: selectedDetail.webinarConfig.externalMeetingId,
+                              userName: user.fullName || user.participantId || 'Participant',
+                            }}
+                          />
+                        )}
+                      {revealedJoinLink?.eventId === selectedDetail.id ? (
+                        <a
+                          href={revealedJoinLink.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex min-h-[38px] items-center gap-1.5 rounded-sm bg-[#0F766E] px-4 text-xs font-semibold text-white hover:bg-[#0D9488]"
+                        >
+                          <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                          Open Protected Webinar Link
+                        </a>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={loadingJoinLink}
+                          onClick={() => void handleFetchJoinLink(selectedDetail.id)}
+                          className="inline-flex min-h-[36px] items-center gap-1.5 rounded-sm bg-[#0F766E] px-3.5 text-xs font-semibold text-white disabled:opacity-60"
+                        >
+                          {loadingJoinLink ? 'Verifying access...' : 'Access Joining Link'}
+                        </button>
+                      )}
+                    </div>
                   ) : (
                     <p className="text-[#3E4D54] dark:text-[#A6B1B6]">
                       The joining link becomes available here once your registration is confirmed.

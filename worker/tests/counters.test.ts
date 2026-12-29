@@ -103,7 +103,6 @@ function makeQuiz(
     id,
     title: `Quiz ${id}`,
     shortDescription: 'Test quiz',
-    detailedDescription: 'Detailed test quiz',
     organizingCommittee: 'IMA MSN',
     category: 'General',
     competitionScope: 'NATIONAL_COUNCIL',

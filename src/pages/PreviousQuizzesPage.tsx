@@ -352,9 +352,9 @@ export function PreviousQuizzesPage({ onNavigate }: PreviousQuizzesPageProps) {
                   <X className="h-5 w-5" aria-hidden="true" />
                 </button>
               </div>
-              {(selectedDetail.detailedDescription || selectedDetail.shortDescription) && (
+              {selectedDetail.shortDescription && (
                 <p className="type-body text-[#3E4D54] dark:text-[#E8E8DE]/85">
-                  {selectedDetail.detailedDescription || selectedDetail.shortDescription}
+                  {selectedDetail.shortDescription}
                 </p>
               )}
               <div className="grid grid-cols-1 gap-2.5 rounded-sm border border-[#111B20]/15 bg-[#F4F5EF] p-4 text-xs sm:grid-cols-2 dark:border-[#75838A]/30 dark:bg-[#111B20]">

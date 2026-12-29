@@ -322,7 +322,11 @@ export async function handleSaveWebinarJoinLink(params: {
   }
 
   const joinUrl = assertSafeWebinarUrl(body.joinUrl);
-  const privateDoc: EventPrivateConfig = {
+  const existingPrivateSnap = await store.getDoc<Record<string, unknown>>(
+    `event_private/${eventId}`
+  );
+  const privateDoc: EventPrivateConfig & Record<string, unknown> = {
+    ...(existingPrivateSnap?.data ?? {}),
     eventId,
     joinUrl,
     updatedAt: now,

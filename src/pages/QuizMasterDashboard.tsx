@@ -18,6 +18,10 @@ import {
   SECURITY_MODE_PRESETS,
 } from '../../shared/integrity';
 import {
+  normalizeReadingTimeSeconds,
+  READING_TIME_OPTIONS,
+} from '../../shared/liveEngine';
+import {
   formatEnumLabel,
   formatIntegrityReviewStatus,
   formatResultApprovalStatus,
@@ -31,6 +35,7 @@ import type {
   QuizReportRecord,
   QuizSessionRecord,
   ReadinessResult,
+  ReadingTimeSeconds,
   RegistrationRecord,
 } from '../../shared/types';
 import { useAuth } from '../context/AuthContext';
@@ -48,6 +53,7 @@ import { EmptyState } from '../components/common/EmptyState';
 import { QuestionEditorSection } from '../components/qm/QuestionEditorSection';
 import { QuestionBankSection } from '../components/qm/QuestionBankSection';
 import { LiveControlRoom } from '../components/qm/LiveControlRoom';
+import { ZoomHostControlsPanel } from '../components/qm/ZoomHostControlsPanel';
 import { AppealsManagementPanel } from '../components/admin/AppealsManagementPanel';
 import { IntegritySessionDrawer } from '../components/admin/IntegritySessionDrawer';
 
@@ -92,6 +98,7 @@ export function QuizMasterDashboard({ onNavigate }: QuizMasterDashboardProps) {
   const [cfgMode, setCfgMode] = useState<'INDIVIDUAL' | 'SYNCHRONIZED'>('SYNCHRONIZED');
   const [cfgDurationMin, setCfgDurationMin] = useState('30');
   const [cfgQuestionTimer, setCfgQuestionTimer] = useState('45');
+  const [cfgReadingTime, setCfgReadingTime] = useState<ReadingTimeSeconds>(0);
   const [cfgCorrectMarks, setCfgCorrectMarks] = useState('4');
   const [cfgNegEnabled, setCfgNegEnabled] = useState(false);
   const [cfgNegValue, setCfgNegValue] = useState('1');
@@ -153,6 +160,7 @@ export function QuizMasterDashboard({ onNavigate }: QuizMasterDashboardProps) {
       setCfgMode(q.config.mode);
       setCfgDurationMin(String(Math.round(q.config.totalDurationSeconds / 60)));
       setCfgQuestionTimer(String(q.config.defaultQuestionTimerSeconds));
+      setCfgReadingTime(normalizeReadingTimeSeconds(q.config.readingTimeSeconds));
       setCfgCorrectMarks(String(q.config.scoring.defaultCorrectMarks));
       setCfgNegEnabled(q.config.scoring.negativeMarkingEnabled);
       setCfgNegValue(String(q.config.scoring.negativeMarkValue));
@@ -261,6 +269,7 @@ export function QuizMasterDashboard({ onNavigate }: QuizMasterDashboardProps) {
             securityMode: cfgSecurityMode,
             totalDurationSeconds: Math.max(60, Math.round((Number(cfgDurationMin) || 30) * 60)),
             defaultQuestionTimerSeconds: Math.max(10, Number(cfgQuestionTimer) || 45),
+            readingTimeSeconds: normalizeReadingTimeSeconds(cfgReadingTime),
             randomizeQuestions: cfgRandomQ,
             randomizeOptions: cfgRandomOpt,
             allowRevisiting: cfgSecurityMode === 'STRICT' ? false : cfgAllowRevisit,
@@ -640,101 +649,117 @@ export function QuizMasterDashboard({ onNavigate }: QuizMasterDashboardProps) {
 
             if (joinedQuizId !== workspace.quiz.id) {
               return (
-                <section className="rounded-sm border border-[#111B20]/15 dark:border-[#75838A]/30 bg-white dark:bg-[#172329] p-5 sm:p-8 space-y-5 shadow-sm">
-                  <div className="space-y-2">
-                    <p className="type-eyebrow text-[#0F766E] dark:text-[#66D6CB]">
-                      {isQuizRunning
-                        ? 'Quiz currently in progress · Host lobby'
-                        : 'Quiz master lobby'}
-                    </p>
-                    <h2 className="type-section-title text-[#111B20] dark:text-[#E8E8DE]">
-                      {workspace.quiz.title}
-                    </h2>
-                    <p className="type-body type-prose text-[#3E4D54] dark:text-[#A6B1B6]">
-                      {isQuizRunning
-                        ? 'Join the live quiz room to access host controls for moving questions, managing the timer, revealing answers, and resolving disputes.'
-                        : 'Join the quiz room to open host controls when you are ready to run it, or go to the MCQ editor to set up your questions first.'}
-                    </p>
-                  </div>
+                <div className="space-y-4">
+                  <ZoomHostControlsPanel
+                    eventId={workspace.quiz.id}
+                    eventTitle={workspace.quiz.title}
+                    hostName={user?.fullName || 'Quiz Master'}
+                    startLabel="Start Live Stream"
+                  />
+                  <section className="rounded-sm border border-[#111B20]/15 dark:border-[#75838A]/30 bg-white dark:bg-[#172329] p-5 sm:p-8 space-y-5 shadow-sm">
+                    <div className="space-y-2">
+                      <p className="type-eyebrow text-[#0F766E] dark:text-[#66D6CB]">
+                        {isQuizRunning
+                          ? 'Quiz currently in progress · Host lobby'
+                          : 'Quiz master lobby'}
+                      </p>
+                      <h2 className="type-section-title text-[#111B20] dark:text-[#E8E8DE]">
+                        {workspace.quiz.title}
+                      </h2>
+                      <p className="type-body type-prose text-[#3E4D54] dark:text-[#A6B1B6]">
+                        {isQuizRunning
+                          ? 'Join the live quiz room to access host controls for moving questions, managing the timer, revealing answers, and resolving disputes.'
+                          : 'Join the quiz room to open host controls when you are ready to run it, or go to the MCQ editor to set up your questions first.'}
+                      </p>
+                    </div>
 
-                  <div className="grid grid-cols-2 gap-px rounded-sm border border-[#111B20]/15 dark:border-[#75838A]/30 bg-[#111B20]/12 dark:bg-[#75838A]/25 sm:grid-cols-4 text-xs">
-                    <div className="bg-[#F4F5EF] dark:bg-[#111B20] p-4">
-                      <span className="block text-[11px] font-medium text-[#5A6870] dark:text-[#93A0A6]">
-                        Questions
-                      </span>
-                      <span className="mt-1 block type-stat text-xl text-[#111B20] dark:text-[#E8E8DE]">
-                        {workspace.questions.length}
-                      </span>
+                    <div className="grid grid-cols-2 gap-px rounded-sm border border-[#111B20]/15 dark:border-[#75838A]/30 bg-[#111B20]/12 dark:bg-[#75838A]/25 sm:grid-cols-4 text-xs">
+                      <div className="bg-[#F4F5EF] dark:bg-[#111B20] p-4">
+                        <span className="block text-[11px] font-medium text-[#5A6870] dark:text-[#93A0A6]">
+                          Questions
+                        </span>
+                        <span className="mt-1 block type-stat text-xl text-[#111B20] dark:text-[#E8E8DE]">
+                          {workspace.questions.length}
+                        </span>
+                      </div>
+                      <div className="bg-[#F4F5EF] dark:bg-[#111B20] p-4">
+                        <span className="block text-[11px] font-medium text-[#5A6870] dark:text-[#93A0A6]">
+                          Registered
+                        </span>
+                        <span className="mt-1 block type-stat text-xl text-[#111B20] dark:text-[#E8E8DE]">
+                          {workspace.registrations.length}
+                        </span>
+                      </div>
+                      <div className="bg-[#F4F5EF] dark:bg-[#111B20] p-4">
+                        <span className="block text-[11px] font-medium text-[#5A6870] dark:text-[#93A0A6]">
+                          Readiness
+                        </span>
+                        <span
+                          className={`mt-1 block type-stat text-xl ${
+                            workspace.readiness.isLaunchable
+                              ? 'text-[#3F6212] dark:text-[#B9D96B]'
+                              : 'text-amber-700 dark:text-amber-400'
+                          }`}
+                        >
+                          {workspace.readiness.passedMandatory}/{workspace.readiness.totalMandatory}
+                        </span>
+                      </div>
+                      <div className="bg-[#F4F5EF] dark:bg-[#111B20] p-4">
+                        <span className="block text-[11px] font-medium text-[#5A6870] dark:text-[#93A0A6]">
+                          Status
+                        </span>
+                        <span className="mt-1 block font-mono text-xs font-semibold text-[#0F766E] dark:text-[#66D6CB]">
+                          {workspace.quiz.status}
+                        </span>
+                      </div>
                     </div>
-                    <div className="bg-[#F4F5EF] dark:bg-[#111B20] p-4">
-                      <span className="block text-[11px] font-medium text-[#5A6870] dark:text-[#93A0A6]">
-                        Registered
-                      </span>
-                      <span className="mt-1 block type-stat text-xl text-[#111B20] dark:text-[#E8E8DE]">
-                        {workspace.registrations.length}
-                      </span>
-                    </div>
-                    <div className="bg-[#F4F5EF] dark:bg-[#111B20] p-4">
-                      <span className="block text-[11px] font-medium text-[#5A6870] dark:text-[#93A0A6]">
-                        Readiness
-                      </span>
-                      <span
-                        className={`mt-1 block type-stat text-xl ${
-                          workspace.readiness.isLaunchable
-                            ? 'text-[#3F6212] dark:text-[#B9D96B]'
-                            : 'text-amber-700 dark:text-amber-400'
-                        }`}
-                      >
-                        {workspace.readiness.passedMandatory}/{workspace.readiness.totalMandatory}
-                      </span>
-                    </div>
-                    <div className="bg-[#F4F5EF] dark:bg-[#111B20] p-4">
-                      <span className="block text-[11px] font-medium text-[#5A6870] dark:text-[#93A0A6]">
-                        Status
-                      </span>
-                      <span className="mt-1 block font-mono text-xs font-semibold text-[#0F766E] dark:text-[#66D6CB]">
-                        {workspace.quiz.status}
-                      </span>
-                    </div>
-                  </div>
 
-                  <div className="flex flex-wrap gap-3">
-                    <button
-                      type="button"
-                      onClick={() => setJoinedQuizId(workspace.quiz.id)}
-                      className="inline-flex min-h-[46px] items-center gap-2 rounded-sm bg-[#B9D96B] px-5 text-sm font-semibold text-[#111B20] hover:bg-[#66D6CB] transition-colors"
-                    >
-                      <Play className="h-4 w-4" aria-hidden="true" />
-                      {isQuizRunning ? 'Join Live Quiz' : 'Join Quiz'}
-                    </button>
-
-                    {!isQuizRunning && (
+                    <div className="flex flex-wrap gap-3">
                       <button
                         type="button"
-                        onClick={() => setSubTab('questions')}
-                        className="inline-flex min-h-[46px] items-center gap-2 rounded-sm border border-[#111B20]/25 dark:border-[#75838A]/40 bg-white dark:bg-[#111B20] px-5 text-sm font-semibold text-[#111B20] dark:text-[#E8E8DE] hover:border-[#0F766E] dark:hover:border-[#66D6CB] transition-colors"
+                        onClick={() => setJoinedQuizId(workspace.quiz.id)}
+                        className="inline-flex min-h-[46px] items-center gap-2 rounded-sm bg-[#B9D96B] px-5 text-sm font-semibold text-[#111B20] hover:bg-[#66D6CB] transition-colors"
                       >
-                        <FileEdit className="h-4 w-4" aria-hidden="true" />
-                        Set Up Questions
+                        <Play className="h-4 w-4" aria-hidden="true" />
+                        {isQuizRunning ? 'Join Live Quiz' : 'Join Quiz'}
                       </button>
-                    )}
-                  </div>
-                </section>
+
+                      {!isQuizRunning && (
+                        <button
+                          type="button"
+                          onClick={() => setSubTab('questions')}
+                          className="inline-flex min-h-[46px] items-center gap-2 rounded-sm border border-[#111B20]/25 dark:border-[#75838A]/40 bg-white dark:bg-[#111B20] px-5 text-sm font-semibold text-[#111B20] dark:text-[#E8E8DE] hover:border-[#0F766E] dark:hover:border-[#66D6CB] transition-colors"
+                        >
+                          <FileEdit className="h-4 w-4" aria-hidden="true" />
+                          Set Up Questions
+                        </button>
+                      )}
+                    </div>
+                  </section>
+                </div>
               );
             }
 
             return (
-              <LiveControlRoom
-                quizId={workspace.quiz.id}
-                readiness={workspace.readiness}
-                onRefreshParent={async () => {
-                  await Promise.all([loadWorkspace(), loadAssignedQuizzes()]);
-                }}
-                onFeedback={showFeedback}
-                onInspectIntegrity={(sessionId) => setReviewSessionId(sessionId)}
-                onViewResults={() => setSubTab('control')}
-                onLeaveHostRoom={() => setJoinedQuizId(null)}
-              />
+              <div className="space-y-4">
+                <ZoomHostControlsPanel
+                  eventId={workspace.quiz.id}
+                  eventTitle={workspace.quiz.title}
+                  hostName={user?.fullName || 'Quiz Master'}
+                  startLabel="Start Live Stream"
+                />
+                <LiveControlRoom
+                  quizId={workspace.quiz.id}
+                  readiness={workspace.readiness}
+                  onRefreshParent={async () => {
+                    await Promise.all([loadWorkspace(), loadAssignedQuizzes()]);
+                  }}
+                  onFeedback={showFeedback}
+                  onInspectIntegrity={(sessionId) => setReviewSessionId(sessionId)}
+                  onViewResults={() => setSubTab('control')}
+                  onLeaveHostRoom={() => setJoinedQuizId(null)}
+                />
+              </div>
             );
           })()}
 
@@ -798,7 +823,7 @@ export function QuizMasterDashboard({ onNavigate }: QuizMasterDashboardProps) {
                   </select>
                 </div>
 
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                   <div>
                     <label
                       htmlFor="cfg-dur"
@@ -830,6 +855,28 @@ export function QuizMasterDashboard({ onNavigate }: QuizMasterDashboardProps) {
                       onChange={(e) => setCfgQuestionTimer(e.target.value)}
                       className={`${themedInput} min-h-[42px] font-mono`}
                     />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="cfg-reading-time"
+                      className="block text-xs font-semibold text-[#5A6870] dark:text-[#A6B1B6]"
+                    >
+                      Question Reading Time
+                    </label>
+                    <select
+                      id="cfg-reading-time"
+                      value={cfgReadingTime}
+                      onChange={(e) =>
+                        setCfgReadingTime(normalizeReadingTimeSeconds(e.target.value))
+                      }
+                      className={`${themedInput} min-h-[42px]`}
+                    >
+                      {READING_TIME_OPTIONS.map((opt) => (
+                        <option key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
                   </div>
                 </div>
               </div>

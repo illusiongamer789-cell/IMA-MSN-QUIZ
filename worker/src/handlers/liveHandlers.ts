@@ -11,6 +11,7 @@ import {
   computeLiveDistribution,
   createInitialLiveState,
   gradeLiveResponse,
+  normalizeReadingTimeSeconds,
   recomputeLiveLeaderboard,
   toggleDisplayLeaderboardState,
   validateLiveSubmissionWindow,
@@ -646,6 +647,8 @@ export async function handleSubmitLiveAnswer(params: {
     }
 
     const releasedAt = liveState.questionReleasedAt ?? now;
+    const answeringStartedAt = liveState.answeringStartedAt ?? releasedAt;
+    const readingDurationSeconds = normalizeReadingTimeSeconds(liveState.readingDurationSeconds);
     const effectiveTimeLimit =
       liveState.questionTimeLimitSeconds > 0
         ? liveState.questionTimeLimitSeconds
@@ -653,6 +656,7 @@ export async function handleSubmitLiveAnswer(params: {
 
     const responseTimeMs = computeEffectiveResponseTimeMs({
       releasedAt,
+      answeringStartedAt,
       submittedAt: now,
       timerTotalPausedMs: liveState.timerTotalPausedMs,
       timeLimitSeconds: effectiveTimeLimit,
@@ -679,6 +683,10 @@ export async function handleSubmitLiveAnswer(params: {
       batchYear: reg.batchYear,
       selectedOptionIndex,
       releasedAt,
+      readingDurationSeconds,
+      readingStartedAt: liveState.readingStartedAt ?? null,
+      readingEndsAt: liveState.readingEndsAt ?? null,
+      answeringStartedAt,
       submittedAt: now,
       responseTimeMs,
       isCorrect: graded.isCorrect,
@@ -786,6 +794,11 @@ export async function handleLiveHostAction(params: {
       ? liveState.releasedQuestionIds
       : [...liveState.releasedQuestionIds, targetQ.id];
 
+    const readingSec = normalizeReadingTimeSeconds(quiz.config.readingTimeSeconds);
+    const readingStartedAt = readingSec > 0 ? now : null;
+    const readingEndsAt = readingSec > 0 ? now + readingSec * 1000 : null;
+    const answeringStartedAt = readingEndsAt ?? now;
+
     const nextState: LiveQuizSessionState = {
       ...liveState,
       status: 'LIVE',
@@ -795,7 +808,13 @@ export async function handleLiveHostAction(params: {
       releasedQuestionIds: releasedIds,
       questionTimeLimitSeconds: timeLimitSec,
       questionReleasedAt: now,
-      questionDeadlineAt: now + timeLimitSec * 1000,
+      readingDurationSeconds: readingSec,
+      readingStartedAt,
+      readingEndsAt,
+      answeringStartedAt,
+      pausedDuringReading: false,
+      readingPausedRemainingMs: null,
+      questionDeadlineAt: answeringStartedAt + timeLimitSec * 1000,
       timerStatus: 'RUNNING',
       timerPausedRemainingMs: null,
       timerTotalPausedMs: 0,
@@ -924,14 +943,29 @@ export async function handleLiveHostAction(params: {
         body.timeLimitSeconds <= 600
           ? Math.floor(body.timeLimitSeconds)
           : liveState.questionTimeLimitSeconds;
+      const readingSec = normalizeReadingTimeSeconds(
+        body.readingTimeSeconds !== undefined
+          ? body.readingTimeSeconds
+          : liveState.readingDurationSeconds ?? quiz.config.readingTimeSeconds
+      );
+      const readingStartedAt = readingSec > 0 ? now : null;
+      const readingEndsAt = readingSec > 0 ? now + readingSec * 1000 : null;
+      const answeringStartedAt = readingEndsAt ?? now;
       const nextState: LiveQuizSessionState = {
         ...liveState,
         stage: 'QUESTION_LIVE',
         questionTimeLimitSeconds: sec,
         questionReleasedAt: liveState.questionReleasedAt ?? now,
-        questionDeadlineAt: now + sec * 1000,
+        readingDurationSeconds: readingSec,
+        readingStartedAt,
+        readingEndsAt,
+        answeringStartedAt,
+        pausedDuringReading: false,
+        readingPausedRemainingMs: null,
+        questionDeadlineAt: answeringStartedAt + sec * 1000,
         timerStatus: 'RUNNING',
         timerPausedRemainingMs: null,
+        timerTotalPausedMs: 0,
         responsesLocked: false,
         updatedAt: now,
       };
@@ -943,11 +977,20 @@ export async function handleLiveHostAction(params: {
       if (liveState.timerStatus !== 'RUNNING' || !liveState.questionDeadlineAt) {
         throw new WorkerHttpError('Question timer is not currently running.', 400);
       }
-      const remainingMs = Math.max(0, liveState.questionDeadlineAt - now);
+      const inReadingPhase =
+        typeof liveState.readingEndsAt === 'number' && now < liveState.readingEndsAt;
+      const remainingMs = inReadingPhase
+        ? Math.max(1000, liveState.questionTimeLimitSeconds * 1000)
+        : Math.max(0, liveState.questionDeadlineAt - now);
+      const readingPausedRemainingMs = inReadingPhase
+        ? Math.max(0, liveState.readingEndsAt! - now)
+        : null;
       const nextState: LiveQuizSessionState = {
         ...liveState,
         timerStatus: 'PAUSED',
         timerPausedRemainingMs: remainingMs,
+        pausedDuringReading: inReadingPhase,
+        readingPausedRemainingMs,
         questionDeadlineAt: null,
         updatedAt: now,
       };
@@ -960,12 +1003,39 @@ export async function handleLiveHostAction(params: {
         throw new WorkerHttpError('Question timer is not paused.', 400);
       }
       const remainingMs = Math.max(1000, liveState.timerPausedRemainingMs ?? 10_000);
+      const resumingReading =
+        Boolean(liveState.pausedDuringReading) &&
+        typeof liveState.readingPausedRemainingMs === 'number' &&
+        liveState.readingPausedRemainingMs > 0;
+
+      if (resumingReading) {
+        const nextReadingEndsAt = now + Math.max(0, liveState.readingPausedRemainingMs!);
+        const nextState: LiveQuizSessionState = {
+          ...liveState,
+          status: 'LIVE',
+          stage: 'QUESTION_LIVE',
+          timerStatus: 'RUNNING',
+          readingEndsAt: nextReadingEndsAt,
+          answeringStartedAt: nextReadingEndsAt,
+          pausedDuringReading: false,
+          readingPausedRemainingMs: null,
+          timerPausedRemainingMs: null,
+          questionDeadlineAt: nextReadingEndsAt + remainingMs,
+          responsesLocked: false,
+          updatedAt: now,
+        };
+        await store.setDoc(`live_sessions/${quiz.id}`, toLiveSessionPayload(nextState));
+        return { liveState: nextState };
+      }
+
       const pausedInterval = Math.max(0, now - liveState.updatedAt);
       const nextState: LiveQuizSessionState = {
         ...liveState,
         status: 'LIVE',
         stage: 'QUESTION_LIVE',
         timerStatus: 'RUNNING',
+        pausedDuringReading: false,
+        readingPausedRemainingMs: null,
         timerPausedRemainingMs: null,
         timerTotalPausedMs: liveState.timerTotalPausedMs + pausedInterval,
         questionDeadlineAt: now + remainingMs,
@@ -1048,19 +1118,30 @@ export async function handleLiveHostAction(params: {
         let finalState = baseState;
 
         if (!targetQId || targetQId === baseState.currentQuestionId) {
-          const nextDeadline =
-            baseState.timerStatus === 'RUNNING' && baseState.questionReleasedAt
-              ? baseState.questionReleasedAt + baseState.timerTotalPausedMs + sec * 1000
+          const inReadingPhase =
+            baseState.timerStatus === 'RUNNING' &&
+            typeof baseState.readingEndsAt === 'number' &&
+            now < baseState.readingEndsAt;
+          const anchorStart = baseState.answeringStartedAt ?? baseState.questionReleasedAt;
+          const nextDeadline = inReadingPhase
+            ? baseState.readingEndsAt! + sec * 1000
+            : baseState.timerStatus === 'RUNNING' && anchorStart
+              ? anchorStart + baseState.timerTotalPausedMs + sec * 1000
               : baseState.questionDeadlineAt;
 
           finalState = {
             ...baseState,
             questionTimeLimitSeconds: sec,
-            questionDeadlineAt:
-              nextDeadline !== null ? Math.max(now + 2000, nextDeadline) : null,
+            questionDeadlineAt: inReadingPhase
+              ? nextDeadline
+              : nextDeadline !== null
+                ? Math.max(now + 2000, nextDeadline)
+                : null,
             timerPausedRemainingMs:
               baseState.timerStatus === 'PAUSED'
-                ? Math.min(sec * 1000, baseState.timerPausedRemainingMs ?? sec * 1000)
+                ? baseState.pausedDuringReading
+                  ? sec * 1000
+                  : Math.min(sec * 1000, baseState.timerPausedRemainingMs ?? sec * 1000)
                 : baseState.timerPausedRemainingMs,
             updatedAt: Math.max(now, (baseState.updatedAt ?? 0) + 1),
           };
@@ -1289,16 +1370,29 @@ export async function handleLiveHostAction(params: {
       if (liveState.status !== 'LIVE') {
         throw new WorkerHttpError('Only an active live session can be paused.', 400);
       }
-      const remainingMs =
-        liveState.timerStatus === 'RUNNING' && liveState.questionDeadlineAt
+      const inReadingPhase =
+        liveState.timerStatus === 'RUNNING' &&
+        typeof liveState.readingEndsAt === 'number' &&
+        now < liveState.readingEndsAt;
+      const remainingMs = inReadingPhase
+        ? Math.max(1000, liveState.questionTimeLimitSeconds * 1000)
+        : liveState.timerStatus === 'RUNNING' && liveState.questionDeadlineAt
           ? Math.max(0, liveState.questionDeadlineAt - now)
           : liveState.timerPausedRemainingMs;
+      const readingPausedRemainingMs = inReadingPhase
+        ? Math.max(0, liveState.readingEndsAt! - now)
+        : liveState.pausedDuringReading
+          ? liveState.readingPausedRemainingMs ?? null
+          : null;
 
       const nextState: LiveQuizSessionState = {
         ...liveState,
         status: 'PAUSED',
         timerStatus: liveState.timerStatus === 'RUNNING' ? 'PAUSED' : liveState.timerStatus,
         timerPausedRemainingMs: remainingMs,
+        pausedDuringReading:
+          liveState.timerStatus === 'RUNNING' ? inReadingPhase : liveState.pausedDuringReading,
+        readingPausedRemainingMs,
         questionDeadlineAt: null,
         updatedAt: now,
       };
@@ -1340,16 +1434,33 @@ export async function handleLiveHostAction(params: {
         liveState.stage === 'QUESTION_LIVE' &&
         !liveState.responsesLocked &&
         liveState.timerPausedRemainingMs !== null;
+      const resumingReading =
+        shouldResumeTimer &&
+        Boolean(liveState.pausedDuringReading) &&
+        typeof liveState.readingPausedRemainingMs === 'number' &&
+        liveState.readingPausedRemainingMs > 0;
+      const nextReadingEndsAt = resumingReading
+        ? now + Math.max(0, liveState.readingPausedRemainingMs!)
+        : liveState.readingEndsAt;
+      const nextAnsweringMs = Math.max(1000, liveState.timerPausedRemainingMs ?? 5000);
 
       const nextState: LiveQuizSessionState = {
         ...liveState,
         status: 'LIVE',
         timerStatus: shouldResumeTimer ? 'RUNNING' : liveState.timerStatus,
-        questionDeadlineAt: shouldResumeTimer
-          ? now + Math.max(1000, liveState.timerPausedRemainingMs ?? 5000)
-          : liveState.questionDeadlineAt,
+        readingEndsAt: resumingReading ? nextReadingEndsAt : liveState.readingEndsAt,
+        answeringStartedAt: resumingReading ? nextReadingEndsAt : liveState.answeringStartedAt,
+        pausedDuringReading: false,
+        readingPausedRemainingMs: null,
+        questionDeadlineAt: resumingReading
+          ? nextReadingEndsAt! + nextAnsweringMs
+          : shouldResumeTimer
+            ? now + nextAnsweringMs
+            : liveState.questionDeadlineAt,
         timerPausedRemainingMs: shouldResumeTimer ? null : liveState.timerPausedRemainingMs,
-        timerTotalPausedMs: liveState.timerTotalPausedMs + pausedDuration,
+        timerTotalPausedMs: resumingReading
+          ? liveState.timerTotalPausedMs
+          : liveState.timerTotalPausedMs + pausedDuration,
         updatedAt: now,
       };
       await store.batchWrite([

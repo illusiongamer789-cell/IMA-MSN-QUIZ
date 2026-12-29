@@ -23,6 +23,7 @@ import {
   Users,
   XCircle,
 } from 'lucide-react';
+import { resolveLiveQuestionPhase } from '../../../shared/liveEngine';
 import { formatResultApprovalStatus } from '../../../shared/statusFormat';
 import type { LiveHostSnapshot, QuestionWithKey, ReadinessResult } from '../../../shared/types';
 import { useAuth } from '../../context/AuthContext';
@@ -71,6 +72,8 @@ export function LiveControlRoom({
   const [timeLimitDraft, setTimeLimitDraft] = useState('45');
   const [projectionMode, setProjectionMode] = useState(false);
   const [remainingMs, setRemainingMs] = useState(0);
+  const [readingRemainingMs, setReadingRemainingMs] = useState(0);
+  const [questionPhase, setQuestionPhase] = useState<'IDLE' | 'READING' | 'ANSWERING' | 'LOCKED'>('IDLE');
   const [confirmEndOpen, setConfirmEndOpen] = useState(false);
   const [exportingCsv, setExportingCsv] = useState(false);
   const [disputeTarget, setDisputeTarget] = useState<{
@@ -93,34 +96,34 @@ export function LiveControlRoom({
   useEffect(() => {
     if (!liveState) {
       setRemainingMs(0);
+      setReadingRemainingMs(0);
+      setQuestionPhase('IDLE');
       return;
     }
-    const computeRemaining = () => {
-      if (liveState.timerStatus === 'PAUSED' && liveState.timerPausedRemainingMs !== null) {
-        return liveState.timerPausedRemainingMs;
-      }
-      if (liveState.timerStatus === 'RUNNING' && liveState.questionDeadlineAt !== null) {
-        const approxServerNow = Date.now() + serverOffsetMs;
-        return Math.max(0, liveState.questionDeadlineAt - approxServerNow);
-      }
-      if (liveState.timerStatus === 'IDLE') {
-        return liveState.questionTimeLimitSeconds * 1000;
-      }
-      return 0;
+    const syncPhase = () => {
+      const approxServerNow = Date.now() + serverOffsetMs;
+      const resolved = resolveLiveQuestionPhase(liveState, approxServerNow);
+      setQuestionPhase(resolved.phase);
+      setReadingRemainingMs(resolved.readingRemainingMs);
+      setRemainingMs(resolved.answeringRemainingMs);
     };
 
-    setRemainingMs(computeRemaining());
+    syncPhase();
     if (liveState.timerStatus !== 'RUNNING') return;
 
-    const id = window.setInterval(() => {
-      setRemainingMs(computeRemaining());
-    }, 250);
+    const id = window.setInterval(syncPhase, 250);
     return () => window.clearInterval(id);
   }, [
+    liveState?.stage,
+    liveState?.responsesLocked,
     liveState?.timerStatus,
     liveState?.questionDeadlineAt,
     liveState?.timerPausedRemainingMs,
     liveState?.questionTimeLimitSeconds,
+    liveState?.readingDurationSeconds,
+    liveState?.readingEndsAt,
+    liveState?.pausedDuringReading,
+    liveState?.readingPausedRemainingMs,
     serverOffsetMs,
   ]);
 
@@ -259,16 +262,20 @@ export function LiveControlRoom({
               <div className="h-7 w-px bg-[#111B20]/15 dark:bg-[#75838A]/25" aria-hidden="true" />
               <div>
                 <span className="block text-[11px] font-medium text-[#5A6870] dark:text-[#93A0A6]">
-                  Countdown
+                  {questionPhase === 'READING' ? 'Reading phase' : 'Countdown'}
                 </span>
                 <span
                   className={`font-mono text-lg font-semibold tabular-nums ${
-                    liveState.timerStatus === 'RUNNING' && remainingMs <= 10_000
-                      ? 'text-rose-600 dark:text-rose-400'
-                      : 'text-[#3F6212] dark:text-[#B9D96B]'
+                    questionPhase === 'READING'
+                      ? 'text-[#0F766E] dark:text-[#66D6CB]'
+                      : liveState.timerStatus === 'RUNNING' && remainingMs <= 10_000
+                        ? 'text-rose-600 dark:text-rose-400'
+                        : 'text-[#3F6212] dark:text-[#B9D96B]'
                   }`}
                 >
-                  {formatSecondsClock(remainingMs)}
+                  {questionPhase === 'READING'
+                    ? `${Math.max(1, Math.ceil(readingRemainingMs / 1000))}s`
+                    : formatSecondsClock(remainingMs)}
                 </span>
               </div>
             </div>
@@ -500,7 +507,9 @@ export function LiveControlRoom({
                     className={
                       liveState.responsesLocked
                         ? 'font-semibold text-amber-700 dark:text-amber-400'
-                        : 'font-semibold text-[#3F6212] dark:text-[#B9D96B]'
+                        : questionPhase === 'READING'
+                          ? 'font-semibold text-[#0F766E] dark:text-[#66D6CB]'
+                          : 'font-semibold text-[#3F6212] dark:text-[#B9D96B]'
                     }
                   >
                     {liveState.answerRevealed
@@ -508,14 +517,20 @@ export function LiveControlRoom({
                       : liveState.responsesLocked
                         ? 'Responses locked'
                         : liveState.timerStatus === 'PAUSED'
-                          ? 'Timer paused'
-                          : 'Accepting responses'}
+                          ? questionPhase === 'READING'
+                            ? 'Reading paused'
+                            : 'Timer paused'
+                          : questionPhase === 'READING'
+                            ? `Read the question (${Math.max(1, Math.ceil(readingRemainingMs / 1000))}s)`
+                            : 'Accepting responses'}
                   </span>
                   <span aria-hidden="true" className="text-[#5A6870] dark:text-[#93A0A6]">
                     |
                   </span>
                   <span className="font-mono font-semibold text-[#111B20] dark:text-[#E8E8DE] text-sm tabular-nums">
-                    {formatSecondsClock(remainingMs)}
+                    {questionPhase === 'READING'
+                      ? `Read: ${Math.max(1, Math.ceil(readingRemainingMs / 1000))}s`
+                      : formatSecondsClock(remainingMs)}
                   </span>
                   {!projectionMode && (
                     <button

@@ -9,7 +9,6 @@ function createQuiz(overrides: Partial<QuizEvent> = {}): QuizEvent {
     id: 'quiz1',
     title: 'National Pathology Quiz',
     shortDescription: 'Short',
-    detailedDescription: 'Detailed',
     organizingCommittee: 'IMA MSN',
     category: 'Pathology',
     competitionScope: 'NATIONAL_COUNCIL',
