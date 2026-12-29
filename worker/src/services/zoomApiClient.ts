@@ -8,7 +8,7 @@
 //   - meeting:write:admin   (or granular meeting:write:meeting:admin)  -> Create meeting
 //   - meeting:read:admin    (or granular meeting:read:meeting:admin)   -> Retrieve meeting
 //   - meeting:write:admin   (or granular meeting:update:status:admin)  -> End meeting
-//   - user:read:zak:admin   (granular Zoom scope required for /users/{id}/token?type=zak) -> Host ZAK token
+//   - user:read:token:admin (granular Zoom scope required for /users/{id}/token?type=zak) -> Host ZAK token
 // ============================================================================
 
 import type { WorkerEnv } from '../types';
@@ -93,7 +93,10 @@ function sanitizeZoomErrorMessage(status: number, bodyText: string): string {
       return 'Zoom authorization token expired or was rejected by Zoom.';
     }
     if (status === 403 || code === 4700 || code === 4711) {
-      return 'Zoom Server-to-Server OAuth app lacks required permissions/scopes for this operation.';
+      return 'Zoom Server-to-Server OAuth app lacks the required API permissions/scopes.';
+    }
+    if (code === 2300) {
+      return 'Zoom does not recognize the requested API endpoint. Verify the Zoom API path and app type.';
     }
     if (status === 404 || code === 3001) {
       return 'The configured Zoom meeting could not be found.';
@@ -240,9 +243,17 @@ async function zoomRestRequest<T>(params: {
   const text = await res.text();
   if (!res.ok) {
     const status = res.status === 404 ? 404 : res.status === 403 ? 502 : res.status === 429 ? 429 : 502;
+    let upstreamCode: number | undefined;
+    try {
+      const parsed = JSON.parse(text) as { code?: unknown };
+      upstreamCode = typeof parsed.code === 'number' ? parsed.code : undefined;
+    } catch {
+      // Keep upstream response bodies private; only retain a numeric diagnostic code.
+    }
     throw new WorkerHttpError(sanitizeZoomErrorMessage(res.status, text), status, {
       code: res.status === 404 ? 'ZOOM_MEETING_NOT_FOUND' : 'ZOOM_API_ERROR',
       upstreamStatus: res.status,
+      ...(upstreamCode !== undefined ? { upstreamCode } : {}),
     });
   }
 
@@ -465,13 +476,21 @@ export async function getZoomHostZakToken(params: {
       const upstreamStatus = details?.upstreamStatus;
       if (upstreamStatus === 403 || details?.code === 'ZOOM_ZAK_SCOPE_MISSING') {
         throw new WorkerHttpError(
-          'Zoom rejected host ZAK token request (HTTP 403). Verify that the Server-to-Server OAuth app has the user:read:zak:admin scope enabled.',
+          'Zoom rejected host ZAK token request for insufficient permissions (HTTP 403). Enable the user:read:token:admin scope for the Get a user token endpoint in the Server-to-Server OAuth app.',
           502,
-          { code: 'ZOOM_ZAK_SCOPE_MISSING', upstreamStatus: 403 },
+          { code: 'ZOOM_ZAK_SCOPE_MISSING', upstreamStatus: upstreamStatus ?? 403, ...(details?.upstreamCode !== undefined ? { upstreamCode: details.upstreamCode } : {}) },
           'ZOOM_ZAK_SCOPE_MISSING'
         );
       }
-      if (upstreamStatus === 404 || err.status === 404) {
+      if (details?.upstreamCode === 4711 || details?.upstreamCode === 4700 || upstreamStatus === 403) {
+        throw new WorkerHttpError(
+          'Zoom rejected host ZAK token request for insufficient permissions (HTTP 403). Enable the user:read:token:admin scope for the Get a user token endpoint in the Server-to-Server OAuth app.',
+          502,
+          { code: 'ZOOM_ZAK_SCOPE_MISSING', upstreamStatus: upstreamStatus ?? 403, ...(details?.upstreamCode !== undefined ? { upstreamCode: details.upstreamCode } : {}) },
+          'ZOOM_ZAK_SCOPE_MISSING'
+        );
+      }
+      if (upstreamStatus === 404 || err.status === 404 || details?.upstreamCode === 1001) {
         throw new WorkerHttpError(
           'Configured Zoom host user was not found (HTTP 404). Verify ZOOM_DEFAULT_HOST_USER_ID in the Cloudflare Worker configuration.',
           404,
@@ -479,7 +498,15 @@ export async function getZoomHostZakToken(params: {
           'ZOOM_HOST_USER_NOT_FOUND'
         );
       }
-      if (upstreamStatus === 401 || details?.code === 'ZOOM_OAUTH_FAILED') {
+      if (details?.upstreamCode === 2300) {
+        throw new WorkerHttpError(
+          'Zoom did not recognize the user-token API endpoint. Verify the Worker is calling GET /users/{userId}/token?type=zak.',
+          502,
+          { code: 'ZOOM_ZAK_ENDPOINT_INVALID', upstreamStatus: upstreamStatus ?? 400, upstreamCode: 2300 },
+          'ZOOM_ZAK_ENDPOINT_INVALID'
+        );
+      }
+      if (upstreamStatus === 401 || details?.upstreamCode === 124 || details?.code === 'ZOOM_OAUTH_FAILED') {
         throw new WorkerHttpError(
           'Zoom OAuth authorization failed while retrieving the host ZAK token.',
           502,
@@ -487,6 +514,15 @@ export async function getZoomHostZakToken(params: {
           'ZOOM_OAUTH_FAILED'
         );
       }
+    }
+    if (err instanceof WorkerHttpError && err.details && typeof err.details === 'object') {
+      const details = err.details as { upstreamStatus?: number; upstreamCode?: number };
+      throw new WorkerHttpError(
+        'Zoom rejected the host ZAK request. Check the configured Zoom user and the Server-to-Server OAuth scopes for Get a user token.',
+        502,
+        { code: 'ZOOM_ZAK_REQUEST_REJECTED', ...(details.upstreamStatus !== undefined ? { upstreamStatus: details.upstreamStatus } : {}), ...(details.upstreamCode !== undefined ? { upstreamCode: details.upstreamCode } : {}) },
+        'ZOOM_ZAK_REQUEST_REJECTED'
+      );
     }
     throw err;
   }
