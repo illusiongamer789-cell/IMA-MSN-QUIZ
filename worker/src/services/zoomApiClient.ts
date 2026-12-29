@@ -33,7 +33,7 @@ export interface ZoomS2sCredentials {
   accountId: string;
   clientId: string;
   clientSecret: string;
-  defaultHostUserId: string;
+  defaultHostUserId?: string;
 }
 
 export interface ZoomMeetingSdkCredentials {
@@ -62,11 +62,20 @@ export function getZoomS2sCredentials(env: WorkerEnv): ZoomS2sCredentials | null
   const clientSecret =
     typeof env.ZOOM_S2S_CLIENT_SECRET === 'string' ? env.ZOOM_S2S_CLIENT_SECRET.trim() : '';
   if (!accountId || !clientId || !clientSecret) return null;
-  const defaultHostUserId =
-    typeof env.ZOOM_DEFAULT_HOST_USER_ID === 'string' && env.ZOOM_DEFAULT_HOST_USER_ID.trim()
+  const rawDefaultHost =
+    typeof env.ZOOM_DEFAULT_HOST_USER_ID === 'string'
       ? env.ZOOM_DEFAULT_HOST_USER_ID.trim()
-      : 'me';
-  return { accountId, clientId, clientSecret, defaultHostUserId };
+      : '';
+  // Never default to `me`: Zoom Server-to-Server OAuth does not support the `me` alias
+  // reliably for user-scoped endpoints like GET /users/{userId}/token?type=zak.
+  const defaultHostUserId =
+    rawDefaultHost && rawDefaultHost.toLowerCase() !== 'me' ? rawDefaultHost : undefined;
+  return {
+    accountId,
+    clientId,
+    clientSecret,
+    ...(defaultHostUserId ? { defaultHostUserId } : {}),
+  };
 }
 
 export interface ZoomMeetingSummary {
@@ -280,7 +289,16 @@ export async function createZoomMeeting(params: {
   fetchFn?: typeof fetch;
   now?: number;
 }): Promise<ZoomMeetingSummary> {
-  const userId = params.hostUserId?.trim() || params.creds.defaultHostUserId || 'me';
+  const candidateUserId = (params.hostUserId?.trim() || params.creds.defaultHostUserId || '').trim();
+  if (!candidateUserId || candidateUserId.toLowerCase() === 'me') {
+    throw new WorkerHttpError(
+      'A licensed Zoom host user ID or email is required (ZOOM_DEFAULT_HOST_USER_ID). Server-to-Server OAuth does not support the "me" alias.',
+      503,
+      { code: 'ZOOM_HOST_USER_REQUIRED' },
+      'ZOOM_HOST_USER_REQUIRED'
+    );
+  }
+  const userId = candidateUserId;
   const duration = Math.max(15, Math.min(1440, Math.round(params.durationMinutes || 60)));
   const cleanAltHosts = (params.alternativeHostEmails ?? [])
     .map((e) => e.trim().toLowerCase())
@@ -335,7 +353,10 @@ export async function createZoomMeeting(params: {
     topic: typeof created.topic === 'string' ? created.topic : params.topic,
     joinUrl: typeof created.join_url === 'string' ? created.join_url : undefined,
     password: typeof created.password === 'string' ? created.password : undefined,
-    hostId: typeof created.host_id === 'string' ? created.host_id : userId,
+    hostId:
+      typeof created.host_id === 'string' && created.host_id.trim()
+        ? created.host_id.trim()
+        : userId,
     status: typeof created.status === 'string' ? created.status : 'waiting',
     startTime: typeof created.start_time === 'string' ? created.start_time : undefined,
     duration: typeof created.duration === 'number' ? created.duration : duration,
@@ -457,7 +478,15 @@ export async function getZoomHostZakToken(params: {
   fetchFn?: typeof fetch;
   now?: number;
 }): Promise<string> {
-  const userId = params.hostUserId?.trim() || params.creds.defaultHostUserId || 'me';
+  const userId = (params.hostUserId?.trim() || params.creds.defaultHostUserId || '').trim();
+  if (!userId || userId.toLowerCase() === 'me') {
+    throw new WorkerHttpError(
+      'Zoom host user ID is unresolved (Server-to-Server OAuth cannot use "me"). Set ZOOM_DEFAULT_HOST_USER_ID or re-link the meeting so its authoritative host_id is stored.',
+      400,
+      { code: 'ZOOM_HOST_ID_UNRESOLVED' },
+      'ZOOM_HOST_ID_UNRESOLVED'
+    );
+  }
   let data: { token?: unknown };
   try {
     data = await zoomRestRequest<{ token?: unknown }>({

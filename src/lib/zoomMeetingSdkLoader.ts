@@ -82,17 +82,44 @@ function appendScriptOnce(src: string): Promise<void> {
 }
 
 function appendStylesheetOnce(href: string): void {
-  if (document.querySelector(`link[href="${href}"]`)) return;
+  const existing = document.querySelector<HTMLLinkElement>(`link[href="${href}"]`);
+  if (existing) {
+    existing.disabled = false;
+    return;
+  }
   const link = document.createElement('link');
   link.rel = 'stylesheet';
   link.href = href;
   link.crossOrigin = 'anonymous';
+  link.dataset.zoomSdkStyle = 'true';
   document.head.appendChild(link);
 }
 
-async function loadCommonZoomVendors(): Promise<void> {
-  appendStylesheetOnce(`${ZOOM_VENDOR_BASE}/css/bootstrap.css`);
-  appendStylesheetOnce(`${ZOOM_VENDOR_BASE}/css/react-select.css`);
+function guardZoomVendorGlobals(): void {
+  const win = window as unknown as {
+    React?: { version?: string };
+    ReactDOM?: { version?: string };
+  };
+  if (win.React?.version && !win.React.version.startsWith('18.')) {
+    console.warn(
+      `[ZoomMeetingSDK] Detected window.React ${win.React.version} before loading Zoom vendor React 18 bundle. Avoid attaching app React 19 to window.React.`
+    );
+  }
+  if (win.ReactDOM?.version && !win.ReactDOM.version.startsWith('18.')) {
+    console.warn(
+      `[ZoomMeetingSDK] Detected window.ReactDOM ${win.ReactDOM.version} before loading Zoom vendor ReactDOM 18 bundle. Avoid attaching app ReactDOM 19 to window.ReactDOM.`
+    );
+  }
+}
+
+async function loadCommonZoomVendors(options?: { includeClientStyles?: boolean }): Promise<void> {
+  // Only Client View requires global bootstrap.css / react-select.css; skip for
+  // desktop Component View to avoid clobbering Tailwind resets on the quiz UI.
+  if (options?.includeClientStyles) {
+    appendStylesheetOnce(`${ZOOM_VENDOR_BASE}/css/bootstrap.css`);
+    appendStylesheetOnce(`${ZOOM_VENDOR_BASE}/css/react-select.css`);
+  }
+  guardZoomVendorGlobals();
   await appendScriptOnce(`${ZOOM_VENDOR_BASE}/lib/vendor/react.min.js`);
   await appendScriptOnce(`${ZOOM_VENDOR_BASE}/lib/vendor/react-dom.min.js`);
   await appendScriptOnce(`${ZOOM_VENDOR_BASE}/lib/vendor/redux.min.js`);
@@ -113,7 +140,7 @@ export async function loadZoomMeetingSdkComponentAdapter(): Promise<ZoomMediaAda
   if (!componentLoadPromise) {
     componentLoadPromise = (async () => {
       try {
-        await loadCommonZoomVendors();
+        await loadCommonZoomVendors({ includeClientStyles: false });
         await appendScriptOnce(ZOOM_EMBEDDED_SCRIPT_URL);
 
         if (!window.ZoomMtgEmbedded || typeof window.ZoomMtgEmbedded.createClient !== 'function') {
@@ -138,6 +165,8 @@ export async function loadZoomMeetingSdkClientAdapter(): Promise<ZoomMediaAdapte
   }
 
   if (window.ZoomMtg && typeof window.ZoomMtg.init === 'function') {
+    appendStylesheetOnce(`${ZOOM_VENDOR_BASE}/css/bootstrap.css`);
+    appendStylesheetOnce(`${ZOOM_VENDOR_BASE}/css/react-select.css`);
     return createZoomMeetingSdkClientAdapter(() => window.ZoomMtg!, {
       jsLibUrl: ZOOM_CLIENT_JSLIB_URL,
     });
@@ -146,7 +175,7 @@ export async function loadZoomMeetingSdkClientAdapter(): Promise<ZoomMediaAdapte
   if (!clientLoadPromise) {
     clientLoadPromise = (async () => {
       try {
-        await loadCommonZoomVendors();
+        await loadCommonZoomVendors({ includeClientStyles: true });
         await appendScriptOnce(ZOOM_CLIENT_SCRIPT_URL);
 
         if (!window.ZoomMtg || typeof window.ZoomMtg.init !== 'function') {

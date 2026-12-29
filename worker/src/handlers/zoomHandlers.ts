@@ -574,10 +574,19 @@ export async function handleConfigureEventZoom(params: {
       );
     }
 
-    const hostUserId =
+    const rawHostUserId =
       typeof body.hostUserId === 'string' && body.hostUserId.trim()
         ? body.hostUserId.trim().slice(0, 120)
-        : existing?.zoomHostUserId || s2sCreds.defaultHostUserId;
+        : existing?.zoomHostUserId?.trim() || s2sCreds.defaultHostUserId || '';
+    const hostUserId = rawHostUserId.toLowerCase() === 'me' ? '' : rawHostUserId;
+    if (!hostUserId) {
+      throw new WorkerHttpError(
+        'A licensed Zoom host user ID or email is required to auto-create a meeting. Set ZOOM_DEFAULT_HOST_USER_ID (do not use "me").',
+        503,
+        { code: 'ZOOM_HOST_USER_REQUIRED' },
+        'ZOOM_HOST_USER_REQUIRED'
+      );
+    }
 
     const altHosts = Array.isArray(body.alternativeHostEmails)
       ? body.alternativeHostEmails.filter((v): v is string => typeof v === 'string')
@@ -876,7 +885,11 @@ export async function handleStartEventZoomSession(params: {
   let meetingNumber = lockOutcome.meetingNumber;
   let privateDoc = lockOutcome.privateDoc;
   let meetingPassword = privateDoc.meetingPassword;
-  let hostUserId = privateDoc.zoomHostUserId || s2sCreds?.defaultHostUserId || 'me';
+  const rawStoredHostId = privateDoc.zoomHostUserId?.trim() || '';
+  let hostUserId =
+    (rawStoredHostId.toLowerCase() !== 'me' ? rawStoredHostId : '') ||
+    s2sCreds?.defaultHostUserId ||
+    '';
   let hostAuthNotice: string | undefined;
 
   try {
@@ -894,6 +907,14 @@ export async function handleStartEventZoomSession(params: {
             'No Zoom meeting is linked to this event and Server-to-Server OAuth is not configured.',
             503,
             { code: 'ZOOM_S2S_NOT_CONFIGURED' }
+          );
+        }
+        if (!hostUserId) {
+          throw new WorkerHttpError(
+            'A licensed Zoom host user ID or email is required to auto-create a meeting. Set ZOOM_DEFAULT_HOST_USER_ID (do not use "me").',
+            503,
+            { code: 'ZOOM_HOST_USER_REQUIRED' },
+            'ZOOM_HOST_USER_REQUIRED'
           );
         }
         const created = await createZoomMeeting({
@@ -1005,7 +1026,9 @@ export async function handleStartEventZoomSession(params: {
   // Resolve the real Zoom host from the meeting itself instead of guessing from a
   // default user (or passing the unsupported S2S `me` alias) when metadata is absent.
   let hostIdentityErrorCode: string | undefined;
-  if (s2sCreds && meetingNumber && !privateDoc.zoomHostUserId) {
+  const persistedHostId = privateDoc.zoomHostUserId?.trim() || '';
+  const needsHostLookup = !persistedHostId || persistedHostId.toLowerCase() === 'me';
+  if (s2sCreds && meetingNumber && needsHostLookup) {
     try {
       const linkedMeeting = await getZoomMeeting({
         creds: s2sCreds,
@@ -1013,10 +1036,10 @@ export async function handleStartEventZoomSession(params: {
         fetchFn: params.fetchFn,
         now,
       });
-      if (!linkedMeeting.hostId) {
+      if (!linkedMeeting.hostId || linkedMeeting.hostId.toLowerCase() === 'me') {
         hostIdentityErrorCode = 'ZOOM_HOST_ID_UNRESOLVED';
         hostAuthNotice =
-          'Zoom returned the meeting details without a host user ID. Verify the meeting is owned by the Zoom account connected to this Server-to-Server OAuth app.';
+          'Zoom returned the meeting details without a valid host user ID. Verify the meeting is owned by the Zoom account connected to this Server-to-Server OAuth app.';
       } else {
         hostUserId = linkedMeeting.hostId;
         privateDoc = { ...privateDoc, zoomHostUserId: hostUserId };
@@ -1053,7 +1076,11 @@ export async function handleStartEventZoomSession(params: {
               ? String((err.details as { code?: unknown }).code ?? '')
               : '')
           : '';
-      if (errCode === 'ZOOM_ZAK_SCOPE_MISSING') {
+      if (errCode === 'ZOOM_HOST_ID_UNRESOLVED') {
+        hostAuthErrorCode = 'ZOOM_HOST_ID_UNRESOLVED';
+        hostAuthNotice =
+          'Zoom host user ID is unresolved (Server-to-Server OAuth cannot use "me"). Set ZOOM_DEFAULT_HOST_USER_ID or re-link the meeting to resolve its host.';
+      } else if (errCode === 'ZOOM_ZAK_SCOPE_MISSING') {
         hostAuthErrorCode = 'ZOOM_ZAK_SCOPE_MISSING';
         hostAuthNotice =
           'Host ZAK token was rejected (HTTP 403). Add the user:read:token:admin scope (Get a user token) to the Zoom Server-to-Server OAuth app so the Coordinator can start meetings as authorized host.';
@@ -1341,7 +1368,8 @@ export async function handleCreateZoomSignature(params: {
   if (role === 1 && isHost && body.includeZak === true) {
     const s2sCreds = getZoomS2sCredentials(env);
     if (s2sCreds) {
-      let hostUserId = privateDoc?.zoomHostUserId?.trim() || '';
+      const rawStoredHost = privateDoc?.zoomHostUserId?.trim() || '';
+      let hostUserId = rawStoredHost.toLowerCase() === 'me' ? '' : rawStoredHost;
       if (!hostUserId && meetingNumber) {
         try {
           const linkedMeeting = await getZoomMeeting({
@@ -1350,11 +1378,11 @@ export async function handleCreateZoomSignature(params: {
             fetchFn: params.fetchFn,
             now,
           });
-          if (!linkedMeeting.hostId) {
+          if (!linkedMeeting.hostId || linkedMeeting.hostId.toLowerCase() === 'me') {
             hostAuthorized = false;
             hostAuthErrorCode = 'ZOOM_HOST_ID_UNRESOLVED';
             hostAuthNotice =
-              'Zoom returned the meeting details without a host user ID. Verify the meeting is owned by the Zoom account connected to this Server-to-Server OAuth app.';
+              'Zoom returned the meeting details without a valid host user ID. Verify the meeting is owned by the Zoom account connected to this Server-to-Server OAuth app.';
           } else {
             hostUserId = linkedMeeting.hostId;
             if (privateDoc) {
@@ -1397,7 +1425,11 @@ export async function handleCreateZoomSignature(params: {
                   ? String((err.details as { code?: unknown }).code ?? '')
                   : '')
               : '';
-          if (errCode === 'ZOOM_ZAK_SCOPE_MISSING') {
+          if (errCode === 'ZOOM_HOST_ID_UNRESOLVED') {
+            hostAuthErrorCode = 'ZOOM_HOST_ID_UNRESOLVED';
+            hostAuthNotice =
+              'Zoom host user ID is unresolved (Server-to-Server OAuth cannot use "me"). Set ZOOM_DEFAULT_HOST_USER_ID or re-link the meeting to resolve its host.';
+          } else if (errCode === 'ZOOM_ZAK_SCOPE_MISSING') {
             hostAuthErrorCode = 'ZOOM_ZAK_SCOPE_MISSING';
             hostAuthNotice =
               'Host ZAK token was rejected (HTTP 403). Add the user:read:token:admin scope (Get a user token) to the Zoom Server-to-Server OAuth app.';

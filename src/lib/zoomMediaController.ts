@@ -431,7 +431,13 @@ export function createZoomVideoSdkAdapter(
 }
 
 export interface ZoomMeetingComponentClientLike {
-  init(opts: { zoomAppRoot: HTMLElement; language?: string }): Promise<void>;
+  init(opts: {
+    zoomAppRoot: HTMLElement;
+    language?: string;
+    patchJsMedia?: boolean;
+    leaveOnPageUnload?: boolean;
+    customize?: Record<string, unknown>;
+  }): Promise<void>;
   join(opts: {
     signature: string;
     meetingNumber: string;
@@ -471,7 +477,12 @@ export function createZoomMeetingSdkComponentAdapter(
         throw new Error('Zoom container element is required.');
       }
       client = createClient();
-      await client.init({ zoomAppRoot: config.containerElement, language: 'en-US' });
+      await client.init({
+        zoomAppRoot: config.containerElement,
+        language: 'en-US',
+        patchJsMedia: true,
+        leaveOnPageUnload: true,
+      });
       await client.join({
         signature: config.signature,
         meetingNumber: config.meetingNumber,
@@ -615,6 +626,7 @@ function setZoomClientRootVisible(visible: boolean): void {
   const doc = (globalThis as {
     document?: {
       getElementById?: (id: string) => { style?: { display?: string } } | null;
+      querySelectorAll?: (selector: string) => ArrayLike<{ disabled?: boolean }>;
       body?: { dataset?: Record<string, string> };
     };
   }).document;
@@ -622,6 +634,12 @@ function setZoomClientRootVisible(visible: boolean): void {
   const root = doc.getElementById?.('zmmtg-root');
   if (root?.style) {
     root.style.display = visible ? 'block' : 'none';
+  }
+  const styleLinks = doc.querySelectorAll?.('link[data-zoom-sdk-style="true"]');
+  if (styleLinks) {
+    for (let i = 0; i < styleLinks.length; i += 1) {
+      styleLinks[i].disabled = !visible;
+    }
   }
   if (doc.body?.dataset) {
     doc.body.dataset.zoomClientActive = visible ? 'true' : 'false';
@@ -646,9 +664,8 @@ export function createZoomMeetingSdkClientAdapter(
     mode: 'MEETING_SDK_CLIENT',
 
     async connect(config) {
-      const effectiveClientId = config.clientId ?? config.sdkKey;
-      if (!config.meetingNumber || !effectiveClientId) {
-        throw new Error('Meeting number and server-provided Client ID are required.');
+      if (!config.meetingNumber || !config.signature) {
+        throw new Error('Meeting number and server-signed Zoom JWT signature are required.');
       }
       client = createClient();
 

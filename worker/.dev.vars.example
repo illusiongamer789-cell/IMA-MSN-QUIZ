@@ -7,9 +7,15 @@ ZOOM_MEETING_SDK_CLIENT_ID=
 ZOOM_MEETING_SDK_CLIENT_SECRET=
 
 # Server-to-Server OAuth app credentials (Zoom REST API + host ZAK token)
+# Required scopes (re-activate app in Zoom Marketplace after edits):
+#   meeting:read:admin, meeting:write:admin, user:read:token:admin
 ZOOM_S2S_CLIENT_ID=
 ZOOM_S2S_CLIENT_SECRET=
 ZOOM_S2S_ACCOUNT_ID=
 
-# Optional non-secret default host Zoom user ID or email (defaults to "me")
-ZOOM_DEFAULT_HOST_USER_ID=me
+# Licensed Zoom host user ID or email required for auto-create (do NOT use "me" with S2S OAuth)
+ZOOM_DEFAULT_HOST_USER_ID=
+
+# Optional Video SDK credentials (only if using Video SDK instead of Meeting SDK)
+ZOOM_VIDEO_SDK_KEY=
+ZOOM_VIDEO_SDK_SECRET=

@@ -40,6 +40,7 @@ export interface LiveZoomSessionTarget {
     meetingNumber: string;
     password?: string;
     zak?: string;
+    expiresAt?: number;
   } | null;
 }
 
@@ -90,6 +91,7 @@ export const LiveQuizZoomPanel = React.memo(function LiveQuizZoomPanel({
   const loadedAdapterRef = useRef<ZoomMediaAdapter | null>(null);
   const attendanceSessionIdRef = useRef<string | null>(null);
   const connectInFlightRef = useRef(false);
+  const consumedInitialHostAuthRef = useRef<LiveZoomSessionTarget['initialHostAuth']>(null);
   const [loadingSdk, setLoadingSdk] = useState(false);
   const [refreshingStatus, setRefreshingStatus] = useState(false);
   const [liveStatusOverride, setLiveStatusOverride] = useState<ZoomMeetingLifecycleStatus | null>(
@@ -102,6 +104,7 @@ export const LiveQuizZoomPanel = React.memo(function LiveQuizZoomPanel({
     undefined
   );
   const [signatureError, setSignatureError] = useState<string | null>(null);
+  const [hostAuthWarning, setHostAuthWarning] = useState<string | null>(null);
   const [confirmLeaveOpen, setConfirmLeaveOpen] = useState(false);
   const [hasJoinedOnce, setHasJoinedOnce] = useState(false);
 
@@ -161,6 +164,7 @@ export const LiveQuizZoomPanel = React.memo(function LiveQuizZoomPanel({
     if (connectInFlightRef.current) return;
     connectInFlightRef.current = true;
     setSignatureError(null);
+    setHostAuthWarning(null);
     setConfirmLeaveOpen(false);
     setLoadingSdk(true);
     try {
@@ -174,15 +178,28 @@ export const LiveQuizZoomPanel = React.memo(function LiveQuizZoomPanel({
         return;
       }
 
+      const isHostTarget = Boolean(target.initialHostAuth);
+      const initialAuth = target.initialHostAuth;
+      const initialAuthUnexpired =
+        !initialAuth?.expiresAt || initialAuth.expiresAt > Date.now() + 30_000;
+      const canUseInitialHostAuth =
+        Boolean(initialAuth) &&
+        target.mode === 'MEETING_SDK' &&
+        !hasJoinedOnce &&
+        state.status !== 'ERROR' &&
+        consumedInitialHostAuthRef.current !== initialAuth &&
+        initialAuthUnexpired;
+
       let config: ZoomSessionConnectConfig;
-      if (target.initialHostAuth && target.mode === 'MEETING_SDK') {
+      if (canUseInitialHostAuth && initialAuth) {
+        consumedInitialHostAuthRef.current = initialAuth;
         config = {
           mode: 'MEETING_SDK',
-          signature: target.initialHostAuth.signature,
-          clientId: target.initialHostAuth.clientId,
-          meetingNumber: target.initialHostAuth.meetingNumber,
-          passcode: target.initialHostAuth.password ?? target.passcode,
-          zak: target.initialHostAuth.zak,
+          signature: initialAuth.signature,
+          clientId: initialAuth.clientId,
+          meetingNumber: initialAuth.meetingNumber,
+          passcode: initialAuth.password ?? target.passcode,
+          zak: initialAuth.zak,
           userName: target.userName,
           containerElement: containerRef.current,
           leaveUrl: typeof window !== 'undefined' ? window.location.href : undefined,
@@ -193,7 +210,15 @@ export const LiveQuizZoomPanel = React.memo(function LiveQuizZoomPanel({
           mode: target.mode,
           topic: target.topic,
           meetingNumber: effectiveMeetingNumber,
+          ...(isHostTarget && target.mode === 'MEETING_SDK' ? { role: 1, includeZak: true } : {}),
         });
+
+        if (isHostTarget && sig.hostAuthorized === false) {
+          setHostAuthWarning(
+            sig.hostAuthNotice ??
+              'Host ZAK authorization could not be verified on rejoin. Host controls may be unavailable.'
+          );
+        }
 
         config = {
           mode: sig.mode,
@@ -202,13 +227,32 @@ export const LiveQuizZoomPanel = React.memo(function LiveQuizZoomPanel({
           topic: target.topic,
           meetingNumber: sig.meetingNumber ?? effectiveMeetingNumber,
           passcode: sig.password ?? target.passcode,
+          ...(sig.zak ? { zak: sig.zak } : {}),
           userName: target.userName,
           containerElement: containerRef.current,
           leaveUrl: typeof window !== 'undefined' ? window.location.href : undefined,
         };
       }
 
-      const result = await connectWithAdapter(resolvedAdapter, config);
+      // Ensure Component View mount element is visible and laid out before SDK init()/join().
+      if (
+        resolvedAdapter.mode === 'MEETING_SDK_COMPONENT' &&
+        containerRef.current &&
+        containerRef.current.classList.contains('hidden')
+      ) {
+        await new Promise<void>((resolve) => {
+          if (typeof requestAnimationFrame === 'function') {
+            requestAnimationFrame(() => resolve());
+          } else {
+            setTimeout(resolve, 0);
+          }
+        });
+      }
+
+      const result = await connectWithAdapter(resolvedAdapter, {
+        ...config,
+        containerElement: containerRef.current,
+      });
       if (result.status === 'CONNECTED') {
         setHasJoinedOnce(true);
         setLiveStatusOverride('LIVE');
@@ -235,7 +279,9 @@ export const LiveQuizZoomPanel = React.memo(function LiveQuizZoomPanel({
     adapter,
     connectWithAdapter,
     effectiveMeetingNumber,
+    hasJoinedOnce,
     preferredView,
+    state.status,
     target,
     trackAttendance,
   ]);
@@ -287,14 +333,16 @@ export const LiveQuizZoomPanel = React.memo(function LiveQuizZoomPanel({
                         ? 'Left Zoom — quiz continues normally'
                         : 'Zoom ready to connect';
 
+  const isUsingClientView =
+    state.sdkMode === 'MEETING_SDK_CLIENT' ||
+    (state.sdkMode === 'UNCONFIGURED' &&
+      target.mode === 'MEETING_SDK' &&
+      preferredView === 'CLIENT');
+  const showComponentContainer = (isConnecting || isConnected) && !isUsingClientView;
+
   const videoBoxClasses = embeddedInQuizRoom
     ? 'w-full max-w-[460px] sm:max-w-[520px] mx-auto aspect-video bg-[#0C1317] flex items-center justify-center overflow-hidden'
     : 'w-full max-w-4xl mx-auto aspect-video bg-[#0C1317] flex items-center justify-center overflow-hidden';
-
-  const showDesktopEmbedContainer =
-    state.sdkMode !== 'MEETING_SDK_CLIENT' &&
-    !(target.mode === 'MEETING_SDK' && preferredView === 'CLIENT') &&
-    (isConnecting || isConnected);
 
   const displayError =
     signatureError || (state.errorMessage ? formatZoomMediaError(state.errorMessage) : null);
@@ -461,11 +509,20 @@ export const LiveQuizZoomPanel = React.memo(function LiveQuizZoomPanel({
         </div>
       )}
 
-      {/* Video render target stays visible while connecting/connected so Zoom Component View can measure layout */}
+      {/* Video render target stays visible/sized while connecting/connected so Zoom Component View can measure layout; collapsed when minimized or disconnected */}
       <div
         ref={containerRef}
-        className={showDesktopEmbedContainer ? videoBoxClasses : 'hidden'}
+        className={showComponentContainer ? videoBoxClasses : 'hidden'}
       />
+
+      {hostAuthWarning && (
+        <p
+          role="alert"
+          className="border-t border-amber-500/40 bg-amber-50 dark:bg-amber-950/35 px-3 py-2 text-xs text-amber-900 dark:text-amber-200"
+        >
+          <strong>Host authorization not verified:</strong> {hostAuthWarning}
+        </p>
+      )}
 
       {isConnected && state.sdkMode === 'MEETING_SDK_CLIENT' && (
         <p className="border-t border-[#111B20]/10 dark:border-[#75838A]/25 bg-[#F4F5EF] dark:bg-[#111B20] px-3 py-2 text-[11px] text-[#3E4D54] dark:text-[#A6B1B6]">

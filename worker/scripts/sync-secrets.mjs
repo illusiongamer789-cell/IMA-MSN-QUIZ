@@ -104,11 +104,19 @@ export function resolveWorkerSecretsFromEnv(env = process.env) {
     WORKER_HEALTH_CHECK_SECRET: healthCheckSecret,
   };
 
-  // Optionally sync versioned PII encryption/HMAC secrets when supplied (never fail existing deploys if omitted)
+  // Optionally sync versioned PII encryption/HMAC & Zoom secrets when supplied (never fail existing deploys if omitted)
   const optionalSecretKeys = [
     'PHONE_ENCRYPTION_ACTIVE_VERSION',
     'PHONE_LOOKUP_ACTIVE_VERSION',
     'HONEYTOKEN_SECRET',
+    'ZOOM_MEETING_SDK_CLIENT_ID',
+    'ZOOM_MEETING_SDK_CLIENT_SECRET',
+    'ZOOM_S2S_CLIENT_ID',
+    'ZOOM_S2S_CLIENT_SECRET',
+    'ZOOM_S2S_ACCOUNT_ID',
+    'ZOOM_DEFAULT_HOST_USER_ID',
+    'ZOOM_VIDEO_SDK_KEY',
+    'ZOOM_VIDEO_SDK_SECRET',
   ];
   for (const key of Object.keys(env)) {
     if (

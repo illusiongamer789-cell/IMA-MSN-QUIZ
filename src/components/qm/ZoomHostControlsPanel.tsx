@@ -356,7 +356,11 @@ export const ZoomHostControlsPanel = React.memo(function ZoomHostControlsPanel({
 
       {activeHostJoin && (
         <LiveQuizZoomPanel
-          connectLabel="Join Zoom as Host"
+          connectLabel={
+            activeHostJoin.hostAuthorized
+              ? 'Join Zoom as Host'
+              : 'Join Zoom (Host Unverified)'
+          }
           meetingStatus={currentLifecycle}
           target={{
             quizId: eventId,
@@ -370,6 +374,7 @@ export const ZoomHostControlsPanel = React.memo(function ZoomHostControlsPanel({
               meetingNumber: activeHostJoin.meetingNumber,
               password: activeHostJoin.password,
               zak: activeHostJoin.zak,
+              expiresAt: activeHostJoin.expiresAt,
             },
           }}
         />

@@ -66,3 +66,17 @@ QUIZ_DB_MODE = "d1"
 #   npx wrangler secret put PHONE_ENCRYPTION_ACTIVE_VERSION
 #   npx wrangler secret put PHONE_LOOKUP_ACTIVE_VERSION
 #   npx wrangler secret put HONEYTOKEN_SECRET
+#
+# Zoom Meeting SDK & Server-to-Server OAuth (required for in-portal Zoom & host ZAK):
+#   npx wrangler secret put ZOOM_MEETING_SDK_CLIENT_ID
+#   npx wrangler secret put ZOOM_MEETING_SDK_CLIENT_SECRET
+#   npx wrangler secret put ZOOM_S2S_CLIENT_ID
+#   npx wrangler secret put ZOOM_S2S_CLIENT_SECRET
+#   npx wrangler secret put ZOOM_S2S_ACCOUNT_ID
+#   # Licensed Zoom host user ID or email (do NOT use "me" for S2S OAuth):
+#   npx wrangler secret put ZOOM_DEFAULT_HOST_USER_ID
+#   # Optional Video SDK credentials (only if using Video SDK instead of Meeting SDK):
+#   npx wrangler secret put ZOOM_VIDEO_SDK_KEY
+#   npx wrangler secret put ZOOM_VIDEO_SDK_SECRET
+# Required Zoom S2S OAuth scopes (activate app after updating):
+#   meeting:read:admin, meeting:write:admin, user:read:token:admin
