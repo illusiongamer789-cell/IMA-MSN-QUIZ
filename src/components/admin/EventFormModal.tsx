@@ -31,6 +31,25 @@ import { FlyerImage } from '../common/FlyerImage';
 import { PhotoFrameCropper } from '../common/PhotoFrameCropper';
 import { UserSearchMultiSelect } from './UserSearchMultiSelect';
 
+/**
+ * datetime-local inputs use the administrator's local timezone. Persist explicit
+ * UTC timestamps so the Cloudflare Worker and all browsers compare the same instant.
+ * When editing, convert stored ISO timestamps back to the local input format.
+ */
+function toDateTimeLocalInput(value: string | null | undefined): string {
+  if (!value) return '';
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) return value.slice(0, 16);
+  const pad = (part: number) => String(part).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+function toUtcIsoFromDateTimeLocal(value: string): string {
+  if (!value.trim()) return '';
+  const date = new Date(value);
+  return Number.isFinite(date.getTime()) ? date.toISOString() : '';
+}
+
 interface EventFormModalProps {
   initialQuiz: QuizEvent | null;
   quizMasters: PublicUser[];
@@ -74,10 +93,10 @@ export function EventFormModal({
     initialQuiz?.yearRestrictions ?? 'All MBBS batches'
   );
   const [registrationOpensAt, setRegistrationOpensAt] = useState(
-    initialQuiz?.registrationOpensAt ?? ''
+    toDateTimeLocalInput(initialQuiz?.registrationOpensAt)
   );
   const [registrationClosesAt, setRegistrationClosesAt] = useState(
-    initialQuiz?.registrationClosesAt ?? ''
+    toDateTimeLocalInput(initialQuiz?.registrationClosesAt)
   );
   const [registrationOpen, setRegistrationOpen] = useState(
     initialQuiz?.registrationOpen ?? true
@@ -85,7 +104,7 @@ export function EventFormModal({
   const [waitlistEnabled, setWaitlistEnabled] = useState(
     initialQuiz?.waitlistEnabled ?? false
   );
-  const [quizStartsAt, setQuizStartsAt] = useState(initialQuiz?.quizStartsAt ?? '');
+  const [quizStartsAt, setQuizStartsAt] = useState(toDateTimeLocalInput(initialQuiz?.quizStartsAt));
   const [durationMinutes, setDurationMinutes] = useState(
     String(initialQuiz?.durationMinutes ?? 30)
   );
@@ -356,11 +375,11 @@ export function EventFormModal({
           targetAudience,
           collegeRestrictions,
           yearRestrictions,
-          registrationOpensAt,
-          registrationClosesAt,
+          registrationOpensAt: toUtcIsoFromDateTimeLocal(registrationOpensAt),
+          registrationClosesAt: toUtcIsoFromDateTimeLocal(registrationClosesAt),
           registrationOpen,
           waitlistEnabled,
-          quizStartsAt: effectiveStartsAt,
+          quizStartsAt: toUtcIsoFromDateTimeLocal(effectiveStartsAt),
           durationMinutes: Number(durationMinutes) || 30,
           participantCapacity: Number(participantCapacity) || 500,
           contactName,

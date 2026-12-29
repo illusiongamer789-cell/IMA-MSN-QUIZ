@@ -858,7 +858,7 @@ export async function handleStartEventZoomSession(params: {
       });
     } catch {
       hostAuthNotice =
-        'Host ZAK token could not be fetched from Zoom. Ensure the S2S OAuth app includes scope user:read:zak if starting an internal or host-authenticated meeting.';
+        'Host ZAK token could not be fetched from Zoom. Ensure the S2S OAuth app includes scope user:read:zak:admin if starting an internal or host-authenticated meeting.';
     }
   } else {
     hostAuthNotice =

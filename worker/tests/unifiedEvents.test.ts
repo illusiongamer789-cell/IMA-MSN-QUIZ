@@ -4,6 +4,7 @@ import {
   CURRENT_INTEGRITY_POLICY_VERSION,
   computePolicyContentHash,
 } from '../../shared/integrityPolicy';
+import { checkRegistrationWindow } from '../../shared/events';
 import type { PublicUser, QuizEvent } from '../../shared/types';
 import {
   handleCancelEventRegistration,
@@ -16,6 +17,20 @@ import {
 import { handleRegisterForQuiz } from '../src/handlers/resultsAndCatalogHandlers';
 import type { AuthenticatedActor } from '../src/types';
 import { MockFirestoreStore } from './mockStore';
+
+test('registration windows interpret legacy datetime-local timestamps as India Standard Time', () => {
+  const now = Date.parse('2026-12-29T09:00:00.000Z'); // 14:30 IST
+  const result = checkRegistrationWindow(
+    {
+      status: 'PUBLISHED',
+      registrationOpen: true,
+      registrationOpensAt: '2026-12-29T10:00',
+      registrationClosesAt: '2026-12-29T16:00',
+    },
+    now
+  );
+  assert.deepEqual(result, { open: true });
+});
 
 function makeActor(overrides: Partial<AuthenticatedActor> & { role?: PublicUser['role'] } = {}): AuthenticatedActor {
   const uid = overrides.uid ?? 'user_1';

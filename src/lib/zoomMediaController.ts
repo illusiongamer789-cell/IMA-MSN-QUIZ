@@ -329,7 +329,6 @@ export interface ZoomMeetingComponentClientLike {
   init(opts: { zoomAppRoot: HTMLElement; language?: string }): Promise<void>;
   join(opts: {
     signature: string;
-    sdkKey: string;
     meetingNumber: string;
     userName: string;
     password?: string;
@@ -370,7 +369,6 @@ export function createZoomMeetingSdkComponentAdapter(
       await client.init({ zoomAppRoot: config.containerElement, language: 'en-US' });
       await client.join({
         signature: config.signature,
-        sdkKey: effectiveClientId,
         meetingNumber: config.meetingNumber,
         userName: config.userName,
         password: config.passcode ?? '',

@@ -149,6 +149,20 @@ export function getAllEventCoordinatorIds(event: QuizEvent): string[] {
  * Checks whether an event's registration window is currently open based on both the
  * manual toggle and optional `registrationOpensAt` / `registrationClosesAt` timestamps.
  */
+/**
+ * Parses event scheduling values. New admin saves use explicit UTC ISO strings.
+ * Legacy datetime-local values have no timezone suffix; because IMA MSN events
+ * are scheduled in India, interpret those older values as Asia/Kolkata (IST),
+ * not as UTC (the Cloudflare Worker runtime timezone).
+ */
+function parseEventScheduleTimestamp(value: string): number {
+  const trimmed = value.trim();
+  if (!trimmed) return Number.NaN;
+  const isLegacyLocalDateTime =
+    /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?$/.test(trimmed);
+  return Date.parse(isLegacyLocalDateTime ? `${trimmed}+05:30` : trimmed);
+}
+
 export function checkRegistrationWindow(
   event: Pick<
     QuizEvent,
@@ -160,13 +174,13 @@ export function checkRegistrationWindow(
     return { open: false, reason: 'Registrations are currently closed for this event.' };
   }
   if (event.registrationOpensAt) {
-    const opensMs = Date.parse(event.registrationOpensAt);
+    const opensMs = parseEventScheduleTimestamp(event.registrationOpensAt);
     if (Number.isFinite(opensMs) && nowMs < opensMs) {
       return { open: false, reason: 'Registration has not opened yet for this event.' };
     }
   }
   if (event.registrationClosesAt) {
-    const closesMs = Date.parse(event.registrationClosesAt);
+    const closesMs = parseEventScheduleTimestamp(event.registrationClosesAt);
     if (Number.isFinite(closesMs) && nowMs > closesMs) {
       return { open: false, reason: 'The registration deadline for this event has passed.' };
     }
