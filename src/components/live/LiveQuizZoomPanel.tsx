@@ -279,17 +279,22 @@ export const LiveQuizZoomPanel = React.memo(function LiveQuizZoomPanel({
             ? 'Zoom meeting has ended'
             : isMeetingUnavailable
               ? 'Zoom unavailable — quiz continues normally'
-              : isMeetingNotConfigured
-                ? 'Zoom not configured for this event'
-                : effectiveMeetingStatus === 'LIVE'
-                  ? 'Zoom live stream is active — ready to join'
-                  : hasJoinedOnce
-                    ? 'Left Zoom — quiz continues normally'
-                    : 'Zoom ready to connect';
+                  : isMeetingNotConfigured
+                    ? 'Zoom meeting link not configured yet'
+                    : effectiveMeetingStatus === 'LIVE'
+                      ? 'Zoom live stream is active — ready to join'
+                      : hasJoinedOnce
+                        ? 'Left Zoom — quiz continues normally'
+                        : 'Zoom ready to connect';
 
   const videoBoxClasses = embeddedInQuizRoom
-    ? 'w-full h-[165px] sm:h-[210px] md:h-[245px] bg-[#0C1317] flex items-center justify-center overflow-hidden'
-    : 'w-full min-h-[160px] max-h-[320px] bg-[#0C1317] flex items-center justify-center overflow-hidden';
+    ? 'w-full max-w-[460px] sm:max-w-[520px] mx-auto aspect-video bg-[#0C1317] flex items-center justify-center overflow-hidden'
+    : 'w-full max-w-4xl mx-auto aspect-video bg-[#0C1317] flex items-center justify-center overflow-hidden';
+
+  const showDesktopEmbedContainer =
+    state.sdkMode !== 'MEETING_SDK_CLIENT' &&
+    !(target.mode === 'MEETING_SDK' && preferredView === 'CLIENT') &&
+    (isConnecting || isConnected);
 
   const displayError =
     signatureError || (state.errorMessage ? formatZoomMediaError(state.errorMessage) : null);
@@ -456,10 +461,10 @@ export const LiveQuizZoomPanel = React.memo(function LiveQuizZoomPanel({
         </div>
       )}
 
-      {/* Video render target stays detached/collapsed when minimized or disconnected */}
+      {/* Video render target stays visible while connecting/connected so Zoom Component View can measure layout */}
       <div
         ref={containerRef}
-        className={isConnected && state.sdkMode !== 'MEETING_SDK_CLIENT' ? videoBoxClasses : 'hidden'}
+        className={showDesktopEmbedContainer ? videoBoxClasses : 'hidden'}
       />
 
       {isConnected && state.sdkMode === 'MEETING_SDK_CLIENT' && (

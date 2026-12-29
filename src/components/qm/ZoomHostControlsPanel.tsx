@@ -45,6 +45,7 @@ export const ZoomHostControlsPanel = React.memo(function ZoomHostControlsPanel({
   const [notice, setNotice] = useState<string | null>(null);
   const [confirmEndOpen, setConfirmEndOpen] = useState(false);
   const [activeHostJoin, setActiveHostJoin] = useState<ZoomHostStartResponse | null>(null);
+  const [embeddedJoinOpen, setEmbeddedJoinOpen] = useState(false);
 
   const loadStatus = useCallback(async () => {
     setLoading(true);
@@ -119,6 +120,10 @@ export const ZoomHostControlsPanel = React.memo(function ZoomHostControlsPanel({
   const currentLifecycle = status?.status ?? 'NOT_CONFIGURED';
   const isLive = currentLifecycle === 'LIVE';
   const isMandatoryMissing = Boolean(status?.zoomMandatory && !status?.meetingConfigured);
+  const canJoinEmbedded = Boolean(status?.meetingConfigured && status?.sdkConfigured !== false);
+  const isManualLinkMode = status?.zoomConfigMode === 'LINK_EXISTING';
+  const canStartViaApi = Boolean(status?.s2sConfigured);
+  const preferEmbeddedJoin = canJoinEmbedded && (isManualLinkMode || !canStartViaApi);
 
   return (
     <section
@@ -158,37 +163,83 @@ export const ZoomHostControlsPanel = React.memo(function ZoomHostControlsPanel({
           </button>
 
           {!isLive ? (
-            <button
-              type="button"
-              disabled={busy !== null || isMandatoryMissing}
-              onClick={() => void handleStart()}
-              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-sm bg-[#B9D96B] px-3.5 text-xs font-semibold text-[#111B20] hover:bg-[#66D6CB] disabled:opacity-50"
-            >
-              <Play className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>{busy === 'start' ? 'Starting Zoom...' : startLabel}</span>
-            </button>
+            <>
+              {canJoinEmbedded && (
+                <button
+                  type="button"
+                  disabled={busy !== null}
+                  onClick={() => {
+                    setError(null);
+                    setNotice(null);
+                    setActiveHostJoin(null);
+                    setEmbeddedJoinOpen((prev) => !prev);
+                  }}
+                  className={
+                    preferEmbeddedJoin
+                      ? 'inline-flex min-h-[36px] items-center gap-1.5 rounded-sm bg-[#B9D96B] px-3.5 text-xs font-semibold text-[#111B20] hover:bg-[#66D6CB] disabled:opacity-50'
+                      : 'inline-flex min-h-[36px] items-center gap-1.5 rounded-sm border border-[#0F766E]/45 dark:border-[#66D6CB]/45 bg-[#0F766E]/10 dark:bg-[#66D6CB]/15 px-3 text-xs font-semibold text-[#0F766E] dark:text-[#66D6CB] hover:brightness-95 disabled:opacity-50'
+                  }
+                >
+                  <Video className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>{embeddedJoinOpen ? 'Hide Embedded Zoom' : 'Join Embedded Meeting'}</span>
+                </button>
+              )}
+
+              {(status === null || canStartViaApi || !canJoinEmbedded) && (
+                <button
+                  type="button"
+                  disabled={busy !== null || isMandatoryMissing || (status !== null && !canStartViaApi)}
+                  onClick={() => void handleStart()}
+                  className={
+                    preferEmbeddedJoin
+                      ? 'inline-flex min-h-[36px] items-center gap-1.5 rounded-sm border border-[#111B20]/20 dark:border-[#75838A]/35 bg-[#F4F5EF] dark:bg-[#111B20] px-3 text-xs font-semibold text-[#111B20] dark:text-[#E8E8DE] hover:border-[#0F766E] disabled:opacity-50'
+                      : 'inline-flex min-h-[36px] items-center gap-1.5 rounded-sm bg-[#B9D96B] px-3.5 text-xs font-semibold text-[#111B20] hover:bg-[#66D6CB] disabled:opacity-50'
+                  }
+                >
+                  <Play className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>{busy === 'start' ? 'Starting Zoom...' : startLabel}</span>
+                </button>
+              )}
+            </>
           ) : (
             <>
-              {!activeHostJoin && (
+              {!activeHostJoin && canJoinEmbedded && (
+                <button
+                  type="button"
+                  disabled={busy !== null}
+                  onClick={() => {
+                    setError(null);
+                    setNotice(null);
+                    setEmbeddedJoinOpen((prev) => !prev);
+                  }}
+                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-sm bg-[#B9D96B] px-3 text-xs font-semibold text-[#111B20] hover:bg-[#66D6CB] disabled:opacity-50"
+                >
+                  <Video className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>{embeddedJoinOpen ? 'Hide Embedded Zoom' : 'Join Embedded Meeting'}</span>
+                </button>
+              )}
+              {!activeHostJoin && canStartViaApi && (
                 <button
                   type="button"
                   disabled={busy !== null}
                   onClick={() => void handleStart()}
-                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-sm bg-[#B9D96B] px-3 text-xs font-semibold text-[#111B20] hover:bg-[#66D6CB] disabled:opacity-50"
+                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-sm border border-[#111B20]/20 dark:border-[#75838A]/35 bg-[#F4F5EF] dark:bg-[#111B20] px-3 text-xs font-semibold text-[#111B20] dark:text-[#E8E8DE] hover:border-[#0F766E] disabled:opacity-50"
                 >
                   <Video className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>{busy === 'start' ? 'Reconnecting...' : 'Reconnect Zoom'}</span>
+                  <span>{busy === 'start' ? 'Reconnecting...' : 'Reconnect as Host'}</span>
                 </button>
               )}
-              <button
-                type="button"
-                disabled={busy !== null}
-                onClick={() => setConfirmEndOpen(true)}
-                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-sm border border-rose-500/45 bg-rose-50 dark:bg-rose-950/35 px-3 text-xs font-semibold text-rose-800 dark:text-rose-200 hover:bg-rose-100 disabled:opacity-50"
-              >
-                <PhoneOff className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>End Zoom Meeting</span>
-              </button>
+              {canStartViaApi && (
+                <button
+                  type="button"
+                  disabled={busy !== null}
+                  onClick={() => setConfirmEndOpen(true)}
+                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-sm border border-rose-500/45 bg-rose-50 dark:bg-rose-950/35 px-3 text-xs font-semibold text-rose-800 dark:text-rose-200 hover:bg-rose-100 disabled:opacity-50"
+                >
+                  <PhoneOff className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>End Zoom Meeting</span>
+                </button>
+              )}
             </>
           )}
         </div>
@@ -284,8 +335,22 @@ export const ZoomHostControlsPanel = React.memo(function ZoomHostControlsPanel({
 
       {status && !status.sdkConfigured && (
         <p className="text-[11px] text-amber-800 dark:text-amber-300">
-          Server Meeting SDK credentials (<code>ZOOM_MEETING_SDK_CLIENT_ID</code> /{' '}
-          <code>ZOOM_MEETING_SDK_CLIENT_SECRET</code>) are not configured on the Worker yet.
+          Embedded Zoom cannot start yet because the Cloudflare Worker is missing{' '}
+          <code>ZOOM_MEETING_SDK_CLIENT_ID</code> / <code>ZOOM_MEETING_SDK_CLIENT_SECRET</code>.
+        </p>
+      )}
+
+      {status && status.sdkConfigured && !status.meetingConfigured && (
+        <p className="text-[11px] text-amber-800 dark:text-amber-300">
+          No Zoom meeting link or ID is saved for this event yet. An admin can paste an existing
+          Zoom meeting link in Event Settings.
+        </p>
+      )}
+
+      {status && status.sdkConfigured && status.meetingConfigured && isManualLinkMode && (
+        <p className="text-[11px] text-[#5A6870] dark:text-[#93A0A6]">
+          Start the meeting in your Zoom app, then click <strong>Join Embedded Meeting</strong> to
+          embed it here in 16:9. You can assign host/co-host directly inside Zoom.
         </p>
       )}
 
@@ -306,6 +371,20 @@ export const ZoomHostControlsPanel = React.memo(function ZoomHostControlsPanel({
               password: activeHostJoin.password,
               zak: activeHostJoin.zak,
             },
+          }}
+        />
+      )}
+
+      {!activeHostJoin && embeddedJoinOpen && canJoinEmbedded && (
+        <LiveQuizZoomPanel
+          connectLabel="Join Zoom"
+          meetingStatus={currentLifecycle}
+          onRefreshStatus={() => void loadStatus()}
+          target={{
+            quizId: eventId,
+            mode: 'MEETING_SDK',
+            meetingNumber: status?.meetingNumber,
+            userName: status?.zoomHostDisplayName || hostName || 'Coordinator',
           }}
         />
       )}

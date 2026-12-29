@@ -52,6 +52,10 @@ test('formatZoomMediaError maps browser permission, device, passcode, and host e
 
   assert.match(formatZoomMediaError({ reason: 'Invalid passcode provided' }), /passcode/i);
   assert.match(formatZoomMediaError('Waiting for the host to start'), /not been started by the host/i);
+  assert.match(
+    formatZoomMediaError({ type: 'INVALID_OPERATION', reason: 'no audio joined', errorCode: 6015 }),
+    /audio is not connected/i
+  );
 });
 
 test('createZoomMeetingSdkClientAdapter uses ZoomMtg API conventions and preserves quiz state on minimize/restore/leave/rejoin', async () => {
@@ -136,6 +140,7 @@ test('createZoomMeetingSdkClientAdapter uses ZoomMtg API conventions and preserv
     assert.deepEqual(capturedJsLib, { path: 'https://source.zoom.us/6.10.5/lib', dir: '/av' });
     assert.equal(capturedJoinOpts?.['passWord'], 'Secr3t');
     assert.equal('password' in (capturedJoinOpts ?? {}), false);
+    assert.equal('sdkKey' in (capturedJoinOpts ?? {}), false);
 
     // Minimize hides Client View overlay & stops camera while keeping audio connected
     const minimized = await controller.minimize();
@@ -220,4 +225,36 @@ test('createZoomMeetingSdkClientAdapter handles permission errors gracefully and
   } finally {
     (globalThis as { document?: unknown }).document = originalDocument;
   }
+});
+
+test('createZoomMeetingSdkClientAdapter handles error 6015 (no audio joined) safely on toggleMic', async () => {
+  const adapter = createZoomMeetingSdkClientAdapter(() => ({
+    init(opts) {
+      opts.success?.();
+    },
+    join(opts) {
+      opts.success?.();
+    },
+    mute() {
+      return Promise.reject({
+        type: 'INVALID_OPERATION',
+        reason: 'no audio joined',
+        errorCode: 6015,
+      });
+    },
+    leaveMeeting(opts) {
+      opts?.success?.();
+    },
+  }));
+  const controller = createZoomMediaController(adapter);
+  await controller.connect({
+    mode: 'MEETING_SDK',
+    signature: 'sig',
+    clientId: 'cid',
+    meetingNumber: '81234567890',
+    userName: 'Mobile User',
+  });
+  const afterToggle = await controller.toggleMic();
+  assert.equal(afterToggle.micMuted, false);
+  assert.match(afterToggle.errorMessage ?? '', /join audio/i);
 });

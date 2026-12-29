@@ -103,6 +103,18 @@ export function formatZoomMediaError(err: unknown): string {
   ) {
     return 'This browser does not support embedded Zoom video/audio. Try updating Chrome/Safari on HTTPS — your quiz continues unaffected.';
   }
+  const errorCode =
+    typeof err === 'object' && err !== null && 'errorCode' in err
+      ? Number((err as { errorCode?: unknown }).errorCode)
+      : NaN;
+
+  if (
+    errorCode === 6015 ||
+    combined.includes('no audio joined') ||
+    combined.includes('audio_not_started')
+  ) {
+    return 'Audio is not connected yet. Click "Join Audio" inside the Zoom window before using Mute/Unmute — your quiz continues unaffected.';
+  }
   if (combined.includes('passcode') || combined.includes('password')) {
     return 'Zoom rejected the meeting passcode. Please ask the organizer to verify the configured passcode.';
   }
@@ -536,7 +548,11 @@ export function createZoomMeetingSdkComponentAdapter(
       if (!client || typeof client.mute !== 'function') {
         throw new Error('Microphone control is unavailable in this Zoom client.');
       }
-      await client.mute(muted);
+      try {
+        await client.mute(muted);
+      } catch (err) {
+        throw new Error(formatZoomMediaError(err));
+      }
       return { micMuted: muted };
     },
 
@@ -566,7 +582,6 @@ export interface ZoomMeetingClientViewLike {
   }): void;
   join(opts: {
     signature: string;
-    sdkKey: string;
     meetingNumber: string;
     userName: string;
     passWord?: string;
@@ -577,7 +592,20 @@ export interface ZoomMeetingClientViewLike {
   leaveMeeting(opts?: { success?: () => void; error?: (err: unknown) => void }): void;
   stopVideo?(): Promise<void> | void;
   startVideo?(): Promise<void> | void;
-  mute?(opts: { mute: boolean } | boolean): Promise<void> | void;
+  getCurrentUser?(opts?: {
+    success?: (res: { result?: { userId?: number; audio?: string } }) => void;
+    error?: (err: unknown) => void;
+  }): void;
+  mute?(
+    opts:
+      | {
+          userId?: number;
+          mute: boolean;
+          success?: () => void;
+          error?: (err: unknown) => void;
+        }
+      | boolean
+  ): Promise<void> | void;
 }
 
 const MEETING_CLIENT_ROOT_NOTICE =
@@ -666,10 +694,10 @@ export function createZoomMeetingSdkClientAdapter(
         await new Promise<void>((resolve, reject) => {
           client!.join({
             signature: config.signature,
-            sdkKey: effectiveClientId,
             meetingNumber: config.meetingNumber!,
             userName: config.userName,
-            // Zoom Meeting SDK Client View requires `passWord` (capital W).
+            // Zoom Meeting SDK Client View requires `passWord` (capital W) and
+            // no longer uses `sdkKey` since v4.0.0 (Client ID is inside JWT `appKey`).
             passWord: config.passcode ?? '',
             ...(config.zak ? { zak: config.zak } : {}),
             success: () => resolve(),
@@ -755,7 +783,70 @@ export function createZoomMeetingSdkClientAdapter(
       if (!client || typeof client.mute !== 'function') {
         throw new Error('Microphone control is unavailable in this Zoom client.');
       }
-      await client.mute({ mute: muted });
+      let currentUserId: number | undefined;
+      if (typeof client.getCurrentUser === 'function') {
+        const userInfo = await new Promise<{ userId?: number; audio?: string } | null>((resolve) => {
+          let settled = false;
+          const finish = (info: { userId?: number; audio?: string } | null) => {
+            if (settled) return;
+            settled = true;
+            resolve(info);
+          };
+          const timer = setTimeout(() => finish(null), 1000);
+          try {
+            client!.getCurrentUser!({
+              success: (res) => {
+                clearTimeout(timer);
+                finish(res?.result ?? null);
+              },
+              error: () => {
+                clearTimeout(timer);
+                finish(null);
+              },
+            });
+          } catch {
+            clearTimeout(timer);
+            finish(null);
+          }
+        });
+        if (userInfo) {
+          currentUserId = userInfo.userId;
+          if (!userInfo.audio) {
+            throw new Error(formatZoomMediaError({ errorCode: 6015, reason: 'no audio joined' }));
+          }
+        }
+      }
+      await new Promise<void>((resolve, reject) => {
+        let settled = false;
+        let fallbackTimer: ReturnType<typeof setTimeout> | null = null;
+        const ok = () => {
+          if (settled) return;
+          settled = true;
+          if (fallbackTimer) clearTimeout(fallbackTimer);
+          resolve();
+        };
+        const fail = (err: unknown) => {
+          if (settled) return;
+          settled = true;
+          if (fallbackTimer) clearTimeout(fallbackTimer);
+          reject(new Error(formatZoomMediaError(err)));
+        };
+        try {
+          const maybePromise = client!.mute!({
+            ...(typeof currentUserId === 'number' ? { userId: currentUserId } : {}),
+            mute: muted,
+            success: ok,
+            error: fail,
+          });
+          if (maybePromise && typeof (maybePromise as Promise<void>).then === 'function') {
+            (maybePromise as Promise<void>).then(ok, fail);
+          } else {
+            fallbackTimer = setTimeout(ok, 1000);
+          }
+        } catch (err) {
+          fail(err);
+        }
+      });
       return { micMuted: muted };
     },
 
@@ -837,8 +928,7 @@ export function createZoomMediaController(adapter: ZoomMediaAdapter) {
           audioConnected: false,
           outgoingVideoActive: false,
           incomingVideoActive: false,
-          errorMessage:
-            err instanceof Error ? err.message : 'Unable to connect to Zoom session.',
+          errorMessage: formatZoomMediaError(err),
         });
       }
     },
@@ -908,8 +998,7 @@ export function createZoomMediaController(adapter: ZoomMediaAdapter) {
         return emit({ micMuted: res.micMuted, errorMessage: null });
       } catch (err) {
         return emit({
-          errorMessage:
-            err instanceof Error ? err.message : 'Unable to update microphone state.',
+          errorMessage: formatZoomMediaError(err),
         });
       }
     },
