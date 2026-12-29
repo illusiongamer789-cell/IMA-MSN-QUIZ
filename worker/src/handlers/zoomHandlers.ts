@@ -1036,11 +1036,19 @@ export async function handleStartEventZoomSession(params: {
       } else if (errCode === 'ZOOM_ZAK_MISSING') {
         hostAuthErrorCode = 'ZOOM_ZAK_MISSING';
         hostAuthNotice =
-          'Zoom returned an empty host ZAK token. Host privileges were not verified — verify user:read:zak:admin and the assigned Zoom host account.';
+          'Zoom returned an empty host ZAK token. Host privileges were not verified — verify user:read:token:admin and the assigned Zoom host account.';
       } else {
-        hostAuthErrorCode = 'ZOOM_ZAK_FETCH_FAILED';
+        const upstream =
+          err instanceof WorkerHttpError && err.details && typeof err.details === 'object'
+            ? (err.details as { upstreamStatus?: number; upstreamCode?: number })
+            : {};
+        hostAuthErrorCode = errCode || 'ZOOM_ZAK_FETCH_FAILED';
+        const diagnostic = [
+          upstream.upstreamStatus !== undefined ? `HTTP ${upstream.upstreamStatus}` : '',
+          upstream.upstreamCode !== undefined ? `Zoom code ${upstream.upstreamCode}` : '',
+        ].filter(Boolean).join(', ');
         hostAuthNotice =
-          'Host ZAK token could not be fetched from Zoom. Host privileges were not verified — ensure the S2S OAuth app includes scope user:read:zak:admin.';
+          `Zoom host ZAK request failed${diagnostic ? ` (${diagnostic})` : ''}. Verify the host user and the user:read:token:admin permission for the Get a user token endpoint.`;
       }
     }
   } else {
@@ -1327,9 +1335,17 @@ export async function handleCreateZoomSignature(params: {
           hostAuthNotice =
             'Configured Zoom host user was not found (HTTP 404). Verify ZOOM_DEFAULT_HOST_USER_ID.';
         } else {
+          const upstream =
+            err instanceof WorkerHttpError && err.details && typeof err.details === 'object'
+              ? (err.details as { upstreamStatus?: number; upstreamCode?: number })
+              : {};
           hostAuthErrorCode = errCode || 'ZOOM_ZAK_FETCH_FAILED';
+          const diagnostic = [
+            upstream.upstreamStatus !== undefined ? `HTTP ${upstream.upstreamStatus}` : '',
+            upstream.upstreamCode !== undefined ? `Zoom code ${upstream.upstreamCode}` : '',
+          ].filter(Boolean).join(', ');
           hostAuthNotice =
-            'Host ZAK token could not be fetched from Zoom. Host privileges were not verified.';
+            `Zoom host ZAK request failed${diagnostic ? ` (${diagnostic})` : ''}. Verify the host user and the user:read:token:admin permission for the Get a user token endpoint.`;
         }
       }
     } else {
