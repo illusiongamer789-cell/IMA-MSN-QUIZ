@@ -1000,10 +1000,41 @@ export async function handleStartEventZoomSession(params: {
     throw err;
   }
 
+  // A previously-live LINK_EXISTING session may predate persisted host metadata.
+  // Resolve the real Zoom host from the meeting itself instead of guessing from a
+  // default user (or passing the unsupported S2S `me` alias) when metadata is absent.
+  let hostIdentityErrorCode: string | undefined;
+  if (s2sCreds && meetingNumber && !privateDoc.zoomHostUserId) {
+    try {
+      const linkedMeeting = await getZoomMeeting({
+        creds: s2sCreds,
+        meetingId: meetingNumber,
+        fetchFn: params.fetchFn,
+        now,
+      });
+      if (!linkedMeeting.hostId) {
+        hostIdentityErrorCode = 'ZOOM_HOST_ID_UNRESOLVED';
+        hostAuthNotice =
+          'Zoom returned the meeting details without a host user ID. Verify the meeting is owned by the Zoom account connected to this Server-to-Server OAuth app.';
+      } else {
+        hostUserId = linkedMeeting.hostId;
+        privateDoc = { ...privateDoc, zoomHostUserId: hostUserId };
+        await store.patchDoc(`event_private/${eventId}`, {
+          zoomHostUserId: hostUserId,
+          updatedAt: now,
+        });
+      }
+    } catch {
+      hostIdentityErrorCode = 'ZOOM_HOST_ID_LOOKUP_FAILED';
+      hostAuthNotice =
+        'The Worker could not retrieve the Zoom meeting host ID. Verify meeting:read:admin permission and that the meeting belongs to the connected Zoom account.';
+    }
+  }
+
   let zak: string | undefined;
   let hostAuthorized = false;
-  let hostAuthErrorCode: string | undefined;
-  if (s2sCreds) {
+  let hostAuthErrorCode: string | undefined = hostIdentityErrorCode;
+  if (s2sCreds && !hostIdentityErrorCode) {
     try {
       zak = await getZoomHostZakToken({
         creds: s2sCreds,
@@ -1051,7 +1082,7 @@ export async function handleStartEventZoomSession(params: {
           `Zoom host ZAK request failed${diagnostic ? ` (${diagnostic})` : ''}. Verify the host user and the user:read:token:admin permission for the Get a user token endpoint.`;
       }
     }
-  } else {
+  } else if (!s2sCreds) {
     hostAuthErrorCode = 'ZOOM_S2S_NOT_CONFIGURED';
     hostAuthNotice =
       'Server-to-Server OAuth is not configured, so no ZAK host token was issued. Starting an internal meeting as host or alternative host requires ZAK authorization.';
