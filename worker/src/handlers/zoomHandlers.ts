@@ -927,13 +927,15 @@ export async function handleStartEventZoomSession(params: {
           now,
         });
         meetingPassword = existingMeeting.password ?? meetingPassword;
-        hostUserId = existingMeeting.hostId ?? hostUserId;
+        // Persist only Zoom's authoritative host_id; do not store the S2S default
+        // (or the unsupported `me` alias) as if it were the meeting owner.
+        hostUserId = existingMeeting.hostId ?? privateDoc.zoomHostUserId ?? '';
         privateDoc = {
           ...privateDoc,
           zoomWebinarUuid: existingMeeting.uuid ?? privateDoc.zoomWebinarUuid,
           joinUrl: existingMeeting.joinUrl ?? privateDoc.joinUrl,
           meetingPassword,
-          zoomHostUserId: hostUserId,
+          ...(existingMeeting.hostId ? { zoomHostUserId: existingMeeting.hostId } : {}),
         };
       }
 
