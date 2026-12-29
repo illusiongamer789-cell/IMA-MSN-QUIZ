@@ -12,12 +12,17 @@
 // ============================================================================
 
 import { getEffectiveEventType } from '../../../shared/events';
+import {
+  parseZoomMeetingUrl,
+  sanitizeZoomMeetingDigits,
+} from '../../../shared/zoomUrl';
 import type {
   AttendanceSessionSpan,
   EventAttendanceRecord,
   EventPrivateRecord,
   QuizEvent,
   RegistrationRecord,
+  ZoomConfigMode,
   ZoomMeetingLifecycleStatus,
 } from '../../../shared/types';
 import {
@@ -52,6 +57,9 @@ export interface ZoomSignatureResponse {
   meetingNumber?: string;
   password?: string;
   zak?: string;
+  hostAuthorized?: boolean;
+  hostAuthErrorCode?: string;
+  hostAuthNotice?: string;
 }
 
 export interface ZoomEventStatusResponse {
@@ -67,6 +75,10 @@ export interface ZoomEventStatusResponse {
   zoomEndedAt: number | null;
   canHost: boolean;
   joinAuthorized: boolean;
+  zoomMandatory?: boolean;
+  zoomConfigMode?: ZoomConfigMode;
+  zoomHostDisplayName?: string;
+  zoomParticipantInstructions?: string;
 }
 
 export interface ZoomHostStartResponse {
@@ -78,17 +90,20 @@ export interface ZoomHostStartResponse {
   role: 1;
   expiresAt: number;
   zak?: string;
+  hostAuthorized: boolean;
+  hostAuthErrorCode?: string;
   hostAuthNotice?: string;
   status: ZoomMeetingLifecycleStatus;
   zoomStartedAt: number;
 }
 
 export interface ZoomConfigureResponse {
-  configured: true;
+  configured: boolean;
   createdViaApi: boolean;
-  meetingNumber: string;
+  meetingNumber?: string;
   hasMeetingPassword: boolean;
   status: ZoomMeetingLifecycleStatus;
+  removed?: boolean;
 }
 
 export interface ZoomEndResponse {
@@ -166,10 +181,7 @@ async function signHs256Jwt(
 }
 
 export function sanitizeZoomMeetingNumber(raw: unknown): string | null {
-  if (typeof raw !== 'string' && typeof raw !== 'number') return null;
-  const digits = String(raw).replace(/[\s-]+/g, '').trim();
-  if (!/^\d{9,12}$/.test(digits)) return null;
-  return digits;
+  return sanitizeZoomMeetingDigits(raw);
 }
 
 export function sanitizeZoomTopic(raw: unknown): string | null {
@@ -252,11 +264,12 @@ async function mintMeetingSdkJwt(params: {
 }): Promise<{ signature: string; expiresAt: number }> {
   const iat = Math.floor(params.now / 1000) - 30;
   const exp = iat + DEFAULT_TOKEN_TTL_SECONDS;
-  // Current Zoom Meeting SDK JWT uses appKey with the Client ID. The legacy
-  // sdkKey claim is deprecated and must not be sent.
+  // Current Zoom Meeting SDK JWT payload: `appKey` carries the Meeting SDK Client ID;
+  // `sdkKey` mirrors Client ID for backward compatibility across Web SDK 6.x versions.
   const signature = await signHs256Jwt(
     {
       appKey: params.clientId,
+      sdkKey: params.clientId,
       mn: params.meetingNumber,
       role: params.role,
       iat,
@@ -325,6 +338,16 @@ export async function handleGetEventZoomStatus(params: {
     zoomEndedAt: privateDoc?.zoomEndedAt ?? event.webinarConfig?.zoomEndedAt ?? null,
     canHost,
     joinAuthorized,
+    zoomMandatory: Boolean(event.webinarConfig?.zoomMandatory),
+    ...(event.webinarConfig?.zoomConfigMode
+      ? { zoomConfigMode: event.webinarConfig.zoomConfigMode }
+      : {}),
+    ...(event.webinarConfig?.zoomHostDisplayName
+      ? { zoomHostDisplayName: event.webinarConfig.zoomHostDisplayName }
+      : {}),
+    ...(joinAuthorized && event.webinarConfig?.zoomParticipantInstructions
+      ? { zoomParticipantInstructions: event.webinarConfig.zoomParticipantInstructions }
+      : {}),
   };
 }
 
@@ -361,11 +384,98 @@ export async function handleConfigureEventZoom(params: {
       ? 'CREATE'
       : body.action === 'UPDATE'
         ? 'UPDATE'
-        : 'LINK_EXISTING';
+        : body.action === 'REMOVE'
+          ? 'REMOVE'
+          : 'LINK_EXISTING';
   const replaceExisting = body.replaceExisting === true;
+  const confirmReplaceLive = body.confirmReplaceLive === true;
   const existingSnap = await store.getDoc<EventPrivateRecord>(`event_private/${eventId}`);
   const existing = existingSnap?.data ?? null;
   const existingMeetingNumber = resolveStoredMeetingNumber(event, existing);
+  const existingIsLiveOrStarting =
+    existing?.zoomMeetingStatus === 'LIVE' || existing?.zoomMeetingStatus === 'STARTING';
+
+  const metaPatch: Partial<NonNullable<QuizEvent['webinarConfig']>> = {
+    ...(typeof body.zoomMandatory === 'boolean' ? { zoomMandatory: body.zoomMandatory } : {}),
+    ...(body.zoomConfigMode === 'LINK_EXISTING' ||
+    body.zoomConfigMode === 'AUTO_CREATE' ||
+    body.zoomConfigMode === 'CONFIGURE_LATER'
+      ? { zoomConfigMode: body.zoomConfigMode }
+      : {}),
+    ...(typeof body.zoomHostDisplayName === 'string'
+      ? { zoomHostDisplayName: body.zoomHostDisplayName.trim().slice(0, 120) }
+      : {}),
+    ...(typeof body.zoomParticipantInstructions === 'string'
+      ? { zoomParticipantInstructions: body.zoomParticipantInstructions.trim().slice(0, 600) }
+      : {}),
+  };
+
+  if (action === 'REMOVE') {
+    if (existingIsLiveOrStarting && !confirmReplaceLive) {
+      throw new WorkerHttpError(
+        'This Zoom session is currently live or starting. Confirm before removing its configuration.',
+        409,
+        { code: 'ZOOM_LIVE_REPLACE_CONFIRM_REQUIRED' }
+      );
+    }
+
+    const clearedPrivate: EventPrivateRecord = {
+      eventId,
+      zoomMeetingStatus: 'NOT_CONFIGURED',
+      zoomStartedAt: null,
+      zoomEndedAt: existing?.zoomEndedAt ?? null,
+      zoomStartLockAt: null,
+      zoomCreatedViaApi: false,
+      updatedBy: actor.uid,
+      updatedAt: now,
+    };
+
+    const nextWebinarConfig = buildMeetingWebinarPatch(event, {
+      ...metaPatch,
+      externalMeetingId: undefined,
+      externalProvider: undefined,
+      sdkEnabled: false,
+      hasProtectedJoinUrl: false,
+      zoomMeetingStatus: 'NOT_CONFIGURED',
+      zoomConfigMode: 'CONFIGURE_LATER',
+    });
+    delete nextWebinarConfig.externalMeetingId;
+    delete nextWebinarConfig.externalProvider;
+
+    await store.batchWrite([
+      {
+        type: 'set',
+        path: `event_private/${eventId}`,
+        data: stripUndefined(clearedPrivate) as unknown as Record<string, unknown>,
+      },
+      {
+        type: 'patch',
+        path: `quizzes/${eventId}`,
+        data: {
+          webinarConfig: nextWebinarConfig,
+          updatedAt: now,
+        },
+      },
+      buildAuditLogOp({
+        actorId: actor.uid,
+        actorName: actor.user.fullName,
+        actorRole: actor.role,
+        action: 'QUIZ_UPDATED',
+        targetType: 'QUIZ',
+        targetId: eventId,
+        summary: `Removed Zoom meeting configuration from "${event.title}" (registrations and results preserved)`,
+        now,
+      }),
+    ]);
+
+    return {
+      configured: false,
+      createdViaApi: false,
+      hasMeetingPassword: false,
+      status: 'NOT_CONFIGURED',
+      removed: true,
+    };
+  }
 
   if (action === 'UPDATE') {
     if (!existingMeetingNumber) {
@@ -449,6 +559,13 @@ export async function handleConfigureEventZoom(params: {
         status: existing?.zoomMeetingStatus ?? 'SCHEDULED',
       };
     }
+    if (existingMeetingNumber && existingIsLiveOrStarting && !confirmReplaceLive) {
+      throw new WorkerHttpError(
+        'This Zoom session is currently live or starting. Confirm before replacing its meeting.',
+        409,
+        { code: 'ZOOM_LIVE_REPLACE_CONFIRM_REQUIRED' }
+      );
+    }
 
     const s2sCreds = getZoomS2sCredentials(env);
     if (!s2sCreds) {
@@ -515,11 +632,14 @@ export async function handleConfigureEventZoom(params: {
         path: `quizzes/${eventId}`,
         data: {
           webinarConfig: buildMeetingWebinarPatch(event, {
+            ...metaPatch,
+            platform: 'ZOOM',
             externalMeetingId: created.id,
             externalProvider: 'ZOOM_MEETING_SDK',
             sdkEnabled: true,
             hasProtectedJoinUrl: Boolean(nextPrivate.joinUrl),
             zoomMeetingStatus: 'SCHEDULED',
+            zoomConfigMode: 'AUTO_CREATE',
           }),
           updatedAt: now,
         },
@@ -545,18 +665,43 @@ export async function handleConfigureEventZoom(params: {
     };
   }
 
-  // LINK_EXISTING flow
-  const meetingNumber = sanitizeZoomMeetingNumber(body.meetingNumber);
+  // LINK_EXISTING flow — accept valid Zoom URL and/or explicit meeting number
+  const rawJoinUrl = typeof body.joinUrl === 'string' ? body.joinUrl.trim() : '';
+  let parsedZoomUrl: ReturnType<typeof parseZoomMeetingUrl> | null = null;
+  if (rawJoinUrl) {
+    parsedZoomUrl = parseZoomMeetingUrl(rawJoinUrl);
+    if (!parsedZoomUrl.isValid) {
+      throw new WorkerHttpError(parsedZoomUrl.error ?? 'Invalid Zoom meeting URL.', 400);
+    }
+  }
+
+  const meetingNumber =
+    sanitizeZoomMeetingNumber(body.meetingNumber) ?? parsedZoomUrl?.meetingNumber ?? null;
   if (!meetingNumber) {
-    throw new WorkerHttpError('A valid 9–12 digit Zoom meeting number is required.', 400);
+    throw new WorkerHttpError('A valid Zoom meeting URL or 9–12 digit meeting number is required.', 400);
+  }
+
+  if (
+    existingMeetingNumber &&
+    existingMeetingNumber !== meetingNumber &&
+    existingIsLiveOrStarting &&
+    !confirmReplaceLive
+  ) {
+    throw new WorkerHttpError(
+      'This Zoom session is currently live or starting. Confirm before replacing its meeting link.',
+      409,
+      { code: 'ZOOM_LIVE_REPLACE_CONFIRM_REQUIRED' }
+    );
   }
 
   const nextPassword =
     typeof body.meetingPassword === 'string' && body.meetingPassword.trim()
       ? body.meetingPassword.trim().slice(0, 32)
-      : existing?.meetingPassword;
+      : parsedZoomUrl?.passcode ??
+        (existingMeetingNumber === meetingNumber ? existing?.meetingPassword : undefined);
 
-  const nextJoinUrl = sanitizeSafeHttpsUrl(body.joinUrl) ?? existing?.joinUrl;
+  const nextJoinUrl =
+    parsedZoomUrl?.canonicalUrl ?? sanitizeSafeHttpsUrl(body.joinUrl) ?? existing?.joinUrl;
   const hostUserId =
     typeof body.hostUserId === 'string' && body.hostUserId.trim()
       ? body.hostUserId.trim().slice(0, 120)
@@ -590,11 +735,14 @@ export async function handleConfigureEventZoom(params: {
       path: `quizzes/${eventId}`,
       data: {
         webinarConfig: buildMeetingWebinarPatch(event, {
+          ...metaPatch,
+          platform: 'ZOOM',
           externalMeetingId: meetingNumber,
           externalProvider: 'ZOOM_MEETING_SDK',
           sdkEnabled: true,
           hasProtectedJoinUrl: Boolean(nextPrivate.joinUrl),
           zoomMeetingStatus: nextPrivate.zoomMeetingStatus,
+          zoomConfigMode: 'LINK_EXISTING',
         }),
         updatedAt: now,
       },
@@ -736,6 +884,13 @@ export async function handleStartEventZoomSession(params: {
   try {
     if (lockOutcome.mode === 'LOCKED') {
       if (!meetingNumber) {
+        if (event.webinarConfig?.zoomMandatory === true) {
+          throw new WorkerHttpError(
+            'Zoom is marked as mandatory for this event. Configure a valid Zoom meeting before starting the live session.',
+            409,
+            { code: 'ZOOM_MANDATORY_NOT_CONFIGURED' }
+          );
+        }
         if (!s2sCreds) {
           throw new WorkerHttpError(
             'No Zoom meeting is linked to this event and Server-to-Server OAuth is not configured.',
@@ -847,6 +1002,8 @@ export async function handleStartEventZoomSession(params: {
   }
 
   let zak: string | undefined;
+  let hostAuthorized = false;
+  let hostAuthErrorCode: string | undefined;
   if (s2sCreds) {
     try {
       zak = await getZoomHostZakToken({
@@ -855,11 +1012,40 @@ export async function handleStartEventZoomSession(params: {
         fetchFn: params.fetchFn,
         now,
       });
-    } catch {
-      hostAuthNotice =
-        'Host ZAK token could not be fetched from Zoom. Ensure the S2S OAuth app includes scope user:read:zak:admin if starting an internal or host-authenticated meeting.';
+      hostAuthorized = Boolean(zak);
+    } catch (err) {
+      hostAuthorized = false;
+      const errCode =
+        err instanceof WorkerHttpError
+          ? err.code ??
+            (err.details && typeof err.details === 'object' && 'code' in err.details
+              ? String((err.details as { code?: unknown }).code ?? '')
+              : '')
+          : '';
+      if (errCode === 'ZOOM_ZAK_SCOPE_MISSING') {
+        hostAuthErrorCode = 'ZOOM_ZAK_SCOPE_MISSING';
+        hostAuthNotice =
+          'Host ZAK token was rejected (HTTP 403). Add the user:read:zak:admin scope to the Zoom Server-to-Server OAuth app so the Quiz Master can start meetings as authorized host.';
+      } else if (errCode === 'ZOOM_HOST_USER_NOT_FOUND') {
+        hostAuthErrorCode = 'ZOOM_HOST_USER_NOT_FOUND';
+        hostAuthNotice =
+          'Configured Zoom host user was not found (HTTP 404). Verify ZOOM_DEFAULT_HOST_USER_ID in the Cloudflare Worker configuration.';
+      } else if (errCode === 'ZOOM_OAUTH_FAILED') {
+        hostAuthErrorCode = 'ZOOM_OAUTH_FAILED';
+        hostAuthNotice =
+          'Zoom Server-to-Server OAuth authorization failed while retrieving the host ZAK token. Verify Worker S2S credentials and app activation.';
+      } else if (errCode === 'ZOOM_ZAK_MISSING') {
+        hostAuthErrorCode = 'ZOOM_ZAK_MISSING';
+        hostAuthNotice =
+          'Zoom returned an empty host ZAK token. Host privileges were not verified — verify user:read:zak:admin and the assigned Zoom host account.';
+      } else {
+        hostAuthErrorCode = 'ZOOM_ZAK_FETCH_FAILED';
+        hostAuthNotice =
+          'Host ZAK token could not be fetched from Zoom. Host privileges were not verified — ensure the S2S OAuth app includes scope user:read:zak:admin.';
+      }
     }
   } else {
+    hostAuthErrorCode = 'ZOOM_S2S_NOT_CONFIGURED';
     hostAuthNotice =
       'Server-to-Server OAuth is not configured, so no ZAK host token was issued. Starting an internal meeting as host or alternative host requires ZAK authorization.';
   }
@@ -881,6 +1067,8 @@ export async function handleStartEventZoomSession(params: {
     role: 1,
     expiresAt,
     ...(zak ? { zak } : {}),
+    hostAuthorized,
+    ...(hostAuthErrorCode ? { hostAuthErrorCode } : {}),
     ...(hostAuthNotice ? { hostAuthNotice } : {}),
     status: 'LIVE',
     zoomStartedAt: privateDoc.zoomStartedAt ?? now,
@@ -1108,15 +1296,48 @@ export async function handleCreateZoomSignature(params: {
 
   // Never issue ZAK tokens to attendees or when not explicitly requested by an authorized host.
   let zak: string | undefined;
+  let hostAuthorized: boolean | undefined;
+  let hostAuthErrorCode: string | undefined;
+  let hostAuthNotice: string | undefined;
   if (role === 1 && isHost && body.includeZak === true) {
     const s2sCreds = getZoomS2sCredentials(env);
     if (s2sCreds) {
-      zak = await getZoomHostZakToken({
-        creds: s2sCreds,
-        hostUserId: privateDoc?.zoomHostUserId || s2sCreds.defaultHostUserId,
-        fetchFn: params.fetchFn,
-        now,
-      });
+      try {
+        zak = await getZoomHostZakToken({
+          creds: s2sCreds,
+          hostUserId: privateDoc?.zoomHostUserId || s2sCreds.defaultHostUserId,
+          fetchFn: params.fetchFn,
+          now,
+        });
+        hostAuthorized = Boolean(zak);
+      } catch (err) {
+        hostAuthorized = false;
+        const errCode =
+          err instanceof WorkerHttpError
+            ? err.code ??
+              (err.details && typeof err.details === 'object' && 'code' in err.details
+                ? String((err.details as { code?: unknown }).code ?? '')
+                : '')
+            : '';
+        if (errCode === 'ZOOM_ZAK_SCOPE_MISSING') {
+          hostAuthErrorCode = 'ZOOM_ZAK_SCOPE_MISSING';
+          hostAuthNotice =
+            'Host ZAK token was rejected (HTTP 403). Add the user:read:zak:admin scope to the Zoom Server-to-Server OAuth app.';
+        } else if (errCode === 'ZOOM_HOST_USER_NOT_FOUND') {
+          hostAuthErrorCode = 'ZOOM_HOST_USER_NOT_FOUND';
+          hostAuthNotice =
+            'Configured Zoom host user was not found (HTTP 404). Verify ZOOM_DEFAULT_HOST_USER_ID.';
+        } else {
+          hostAuthErrorCode = errCode || 'ZOOM_ZAK_FETCH_FAILED';
+          hostAuthNotice =
+            'Host ZAK token could not be fetched from Zoom. Host privileges were not verified.';
+        }
+      }
+    } else {
+      hostAuthorized = false;
+      hostAuthErrorCode = 'ZOOM_S2S_NOT_CONFIGURED';
+      hostAuthNotice =
+        'Server-to-Server OAuth is not configured, so no ZAK host token was issued.';
     }
   }
 
@@ -1130,6 +1351,9 @@ export async function handleCreateZoomSignature(params: {
     role,
     expiresAt,
     ...(zak ? { zak } : {}),
+    ...(hostAuthorized !== undefined ? { hostAuthorized } : {}),
+    ...(hostAuthErrorCode ? { hostAuthErrorCode } : {}),
+    ...(hostAuthNotice ? { hostAuthNotice } : {}),
   };
 }
 
@@ -1164,8 +1388,17 @@ export async function handleRecordZoomAttendanceEvent(params: {
   enforceZoomRateLimit(`att:${actor.uid}:${eventId}`, SIGNATURE_MAX_PER_MIN, now);
 
   const event = await getQuizOrThrow(store, eventId);
-  if (getEffectiveEventType(event) !== 'WEBINAR') {
-    return { recorded: false, reason: 'NOT_WEBINAR', eventId };
+  const eventType = getEffectiveEventType(event);
+  const quizHasZoom =
+    eventType === 'QUIZ' &&
+    event.webinarConfig?.platform === 'ZOOM' &&
+    Boolean(
+      event.webinarConfig.sdkEnabled ||
+        event.webinarConfig.externalMeetingId ||
+        event.webinarConfig.zoomMeetingStatus === 'LIVE'
+    );
+  if (eventType !== 'WEBINAR' && !quizHasZoom) {
+    return { recorded: false, reason: 'ZOOM_NOT_ENABLED', eventId };
   }
 
   const allowed = await isAuthorizedZoomParticipant(store, event, actor);

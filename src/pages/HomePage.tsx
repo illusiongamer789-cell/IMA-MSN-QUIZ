@@ -103,7 +103,7 @@ export function HomePage({ onNavigate }: HomePageProps) {
 
   const telemetryCells = [
     {
-      label: 'Published Quizzes',
+      label: 'Published Events',
       value: loadingStatus ? '—' : stats?.publishedQuizzes ?? 0,
       accent: 'text-[#111B20] dark:text-[#E8E8DE]',
     },
@@ -236,8 +236,8 @@ export function HomePage({ onNavigate }: HomePageProps) {
         <div className="relative mx-auto max-w-7xl px-4 py-16 sm:px-6 sm:py-20 lg:px-8 space-y-8">
           <EditorialSectionHeader
             identifier="01 · The Arena"
-            title="Upcoming championships"
-            subtitle="Live and upcoming official medical quiz examinations curated directly from IMA MSN Academic Subcommittee."
+            title="Upcoming events"
+            subtitle="Live and upcoming official IMA MSN events, webinars, and medical quizzes curated directly from IMA MSN Academic Subcommittee."
             tone="ivory"
           />
 
@@ -253,7 +253,7 @@ export function HomePage({ onNavigate }: HomePageProps) {
                   Schedule update
                 </p>
                 <h3 className="type-card-title text-[#111B20]">
-                  No public championships currently open
+                  No public events currently open
                 </h3>
                 <p className="type-body text-[#111B20]/75">
                   Sign in to view your registered invitations, track upcoming council releases, or
@@ -339,7 +339,7 @@ export function HomePage({ onNavigate }: HomePageProps) {
                           onClick={() => onNavigate(primaryActionRoute)}
                           className="inline-flex min-h-[42px] items-center gap-2 rounded-sm bg-[#111B20] px-4 text-sm font-bold text-[#B9D96B] hover:bg-[#1E2E36] transition-colors whitespace-nowrap"
                         >
-                          <span>{user ? 'Open Quiz' : 'Register'}</span>
+                          <span>{user ? 'Open Event' : 'Register'}</span>
                           <ArrowRight className="h-4 w-4" aria-hidden="true" />
                         </button>
                       </div>
@@ -356,8 +356,8 @@ export function HomePage({ onNavigate }: HomePageProps) {
                 >
                   <span>
                     {activeArenaQuizzes.length > 2
-                      ? `Explore all ${activeArenaQuizzes.length} upcoming quizzes`
-                      : 'Explore upcoming quizzes'}
+                      ? `Explore all ${activeArenaQuizzes.length} upcoming events`
+                      : 'Explore upcoming events'}
                   </span>
                   <ArrowRight className="h-4 w-4" aria-hidden="true" />
                 </button>
@@ -389,7 +389,7 @@ export function HomePage({ onNavigate }: HomePageProps) {
         <div className="relative mx-auto max-w-7xl px-4 py-14 sm:px-6 sm:py-18 lg:px-8 space-y-8">
           <EditorialSectionHeader
             identifier="03 · The Archive"
-            title="Latest completed championships"
+            title="Latest completed events"
             tone="ivory"
             action={
               previousQuizzes.length > 0 ? (
@@ -416,10 +416,10 @@ export function HomePage({ onNavigate }: HomePageProps) {
                   Season ledger
                 </p>
                 <p className="type-card-title text-[#111B20]">
-                  Completed examinations will appear here
+                  Completed events will appear here
                 </p>
                 <p className="type-body text-[#111B20]/75">
-                  Once an examination concludes and closes, its official archive record appears here.
+                  Once an event concludes and closes, its official archive record appears here.
                 </p>
               </div>
             </div>

@@ -388,3 +388,13 @@
     scroll-behavior: auto !important;
   }
 }
+
+/* Keep Zoom Meeting SDK Client View root inert until explicitly activated */
+#zmmtg-root {
+  display: none;
+}
+
+body[data-zoom-client-active="true"] #zmmtg-root {
+  display: block;
+}
+

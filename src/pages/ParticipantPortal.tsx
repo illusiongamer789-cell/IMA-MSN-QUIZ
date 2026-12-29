@@ -39,6 +39,11 @@ import {
 import { startOrResumeExamSession } from '../services/examService';
 import { joinLiveQuizRoom } from '../services/liveQuizService';
 import {
+  deriveEventAvailabilityBadge,
+  deriveZoomAvailabilityBadge,
+  formatIstDateTime,
+} from '../../shared/zoomUrl';
+import {
   getParticipantQuizFeed,
   getParticipantQuizResults,
   registerForQuiz,
@@ -173,25 +178,31 @@ export function ParticipantPortal({ onExamActiveChange, onNavigate }: Participan
     user?.role,
   ]);
 
-  const liveZoomTarget = useMemo<LiveZoomSessionTarget | null>(() => {
-    if (!activeLiveSnapshot || !user) return null;
+  const liveZoomEvent = useMemo(() => {
+    if (!activeLiveSnapshot) return null;
     const quizId = activeLiveSnapshot.quiz.id;
     const allFeedItems = feed
       ? [...feed.liveQuizzes, ...feed.upcomingQuizzes, ...feed.previousQuizzes]
       : [];
-    const matched =
+    return (
       (lobbyQuiz && lobbyQuiz.id === quizId ? lobbyQuiz : null) ??
       allFeedItems.find((q) => q.id === quizId) ??
-      null;
-    const wc = matched?.webinarConfig;
-    if (!wc?.sdkEnabled && wc?.zoomMeetingStatus !== 'LIVE') return null;
+      null
+    );
+  }, [activeLiveSnapshot?.quiz.id, feed, lobbyQuiz]);
+
+  const liveZoomTarget = useMemo<LiveZoomSessionTarget | null>(() => {
+    if (!activeLiveSnapshot || !user) return null;
+    const wc = liveZoomEvent?.webinarConfig;
+    if (!wc || wc.platform !== 'ZOOM') return null;
     return {
-      quizId,
+      quizId: activeLiveSnapshot.quiz.id,
       mode: 'MEETING_SDK',
       meetingNumber: wc.externalMeetingId,
       userName: user.fullName || user.participantId || 'Participant',
+      ...(wc.zoomParticipantInstructions ? { instructions: wc.zoomParticipantInstructions } : {}),
     };
-  }, [activeLiveSnapshot?.quiz.id, feed, lobbyQuiz, user?.fullName, user?.participantId]);
+  }, [activeLiveSnapshot?.quiz.id, liveZoomEvent, user?.fullName, user?.participantId]);
 
   // Primary experience: Host-Controlled Live Quiz Room
   if (activeLiveSnapshot) {
@@ -199,6 +210,8 @@ export function ParticipantPortal({ onExamActiveChange, onNavigate }: Participan
       <LiveQuizRoom
         initialSnapshot={activeLiveSnapshot}
         zoomTarget={liveZoomTarget}
+        zoomMeetingStatus={liveZoomEvent?.webinarConfig?.zoomMeetingStatus}
+        trackZoomAttendance={true}
         onExitLiveRoom={() => {
           setActiveLiveSnapshot(null);
           setLobbyQuiz(null);
@@ -439,7 +452,7 @@ export function ParticipantPortal({ onExamActiveChange, onNavigate }: Participan
             Signed in as {formatEnumLabel(user.role, 'USER')}
           </h1>
           <p className="type-body text-[#3E4D54] dark:text-[#E8E8DE]/80">
-            To register for quizzes and enter examinations as a student participant, sign out and
+            To register for events and participate as a student participant, sign out and
             sign in with a Participant account through the unified login portal.
           </p>
           <div className="flex flex-wrap gap-3">
@@ -599,7 +612,7 @@ export function ParticipantPortal({ onExamActiveChange, onNavigate }: Participan
                 <div className="flex items-center gap-2.5">
                   <Radio className="h-4 w-4 text-rose-600 dark:text-rose-400" aria-hidden="true" />
                   <h2 className="type-section-title text-[#111B20] dark:text-[#E8E8DE]">
-                    Live quiz sessions
+                    Live events &amp; sessions
                   </h2>
                 </div>
                 <span className="font-mono text-xs font-semibold text-rose-600 dark:text-rose-300 tabular-nums">
@@ -700,7 +713,7 @@ export function ParticipantPortal({ onExamActiveChange, onNavigate }: Participan
                   Enrollment &amp; quick entry
                 </p>
                 <h2 className="type-section-title text-[#111B20] dark:text-[#E8E8DE]">
-                  My registered quizzes
+                  My registered events
                 </h2>
               </div>
               <span className="font-mono text-xs text-[#3E4D54] dark:text-[#E8E8DE]/80 tabular-nums">
@@ -710,7 +723,7 @@ export function ParticipantPortal({ onExamActiveChange, onNavigate }: Participan
 
             {registeredQuizzes.length === 0 ? (
               <p className="type-secondary text-[#3E4D54] dark:text-[#E8E8DE]/80">
-                You have not enrolled in any upcoming or active quizzes yet. Review the mandatory
+                You have not enrolled in any upcoming or active events yet. Review the mandatory
                 integrity disclosure when registering on any upcoming event card below.
               </p>
             ) : (
@@ -776,10 +789,10 @@ export function ParticipantPortal({ onExamActiveChange, onNavigate }: Participan
                   id="upcoming-quizzes-heading"
                   className="type-section-title text-[#111B20] mt-1"
                 >
-                  Upcoming quizzes
+                  Upcoming events
                 </h2>
                 <p className="mt-1 type-secondary text-[#111B20]/75">
-                  Published IMA MSN examinations scheduled for upcoming dates.
+                  Published IMA MSN events, webinars, and quizzes scheduled for upcoming dates.
                 </p>
               </div>
               <div
@@ -808,15 +821,15 @@ export function ParticipantPortal({ onExamActiveChange, onNavigate }: Participan
             </div>
 
             {loading && !feed ? (
-              <SectionPulseLoader label="Fetching upcoming national & intercollege quizzes..." cards={3} />
+              <SectionPulseLoader label="Fetching upcoming national & intercollege events..." cards={3} />
             ) : upcomingQuizzes.length === 0 ? (
               <div className="rounded-sm border border-dashed border-[#111B20]/30 bg-white/85 px-6 py-12 text-center dark:bg-[#F4F4EC]">
                 <Calendar className="mx-auto h-7 w-7 text-[#111B20]/70" aria-hidden="true" />
                 <p className="mt-3 type-card-title text-[#111B20]">
-                  No upcoming quizzes scheduled
+                  No upcoming events scheduled
                 </p>
                 <p className="mt-1.5 type-secondary text-[#111B20]/75">
-                  New national council, state-level, and intercollege quizzes will appear here once published.
+                  New national council, state-level, and intercollege events will appear here once published.
                 </p>
               </div>
             ) : (
@@ -893,7 +906,7 @@ export function ParticipantPortal({ onExamActiveChange, onNavigate }: Participan
 
                           <dl className="space-y-1.5 border-t border-[#111B20]/15 pt-3 text-xs text-[#111B20]/85">
                             <div className="flex items-start justify-between gap-2">
-                              <dt className="text-[#5A6870] shrink-0">Exam date &amp; time</dt>
+                              <dt className="text-[#5A6870] shrink-0">Event date &amp; time</dt>
                               <dd className="text-right font-mono font-medium text-[#111B20] tabular-nums">
                                 {formatDateTime(quiz.quizStartsAt)}
                               </dd>
@@ -982,7 +995,7 @@ export function ParticipantPortal({ onExamActiveChange, onNavigate }: Participan
                   className="inline-flex min-h-[38px] shrink-0 items-center gap-1.5 rounded-sm border border-[#111B20]/20 bg-white px-3.5 text-xs font-semibold text-[#111B20] hover:border-[#0F766E] hover:text-[#0F766E] transition-colors whitespace-nowrap dark:border-[#75838A]/45 dark:bg-[#172329] dark:text-[#E8E8DE] dark:hover:border-[#66D6CB] dark:hover:text-[#66D6CB]"
                 >
                   <Award className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Open Previous Quizzes</span>
+                  <span>Open Previous Events</span>
                 </button>
               )}
             </div>
@@ -1003,10 +1016,10 @@ export function ParticipantPortal({ onExamActiveChange, onNavigate }: Participan
                   id="previous-quizzes-heading"
                   className="type-section-title text-[#111B20] dark:text-[#E8E8DE] mt-1"
                 >
-                  Previous quizzes
+                  Previous events
                 </h2>
                 <p className="mt-1 type-secondary text-[#3E4D54] dark:text-[#E8E8DE]/80">
-                  Completed examinations and official Administrator-approved result archives.
+                  Completed events and official Administrator-approved result archives.
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-3">
@@ -1033,15 +1046,15 @@ export function ParticipantPortal({ onExamActiveChange, onNavigate }: Participan
             </div>
 
             {loading && !feed ? (
-              <SectionPulseLoader label="Loading completed quiz archives..." cards={2} />
+              <SectionPulseLoader label="Loading completed event archives..." cards={2} />
             ) : previousQuizzes.length === 0 ? (
               <div className="rounded-sm border border-dashed border-[#111B20]/25 bg-[#F4F5EF] px-6 py-12 text-center dark:border-[#75838A]/35 dark:bg-[#111B20]">
                 <Award className="mx-auto h-7 w-7 text-[#5A6870] dark:text-[#93A0A6]" aria-hidden="true" />
                 <p className="mt-3 type-card-title text-[#111B20] dark:text-[#E8E8DE]">
-                  No previous quizzes available
+                  No previous events available
                 </p>
                 <p className="mt-1.5 type-secondary text-[#3E4D54] dark:text-[#E8E8DE]/75">
-                  Completed quizzes and approved official results will appear here after examinations conclude.
+                  Completed events and approved official results will appear here after sessions conclude.
                 </p>
               </div>
             ) : (
@@ -1085,7 +1098,7 @@ export function ParticipantPortal({ onExamActiveChange, onNavigate }: Participan
 
                         <dl className="space-y-1.5 border-t border-[#111B20]/12 pt-3 text-xs text-[#3E4D54] dark:border-[#75838A]/20 dark:text-[#E8E8DE]/80">
                           <div className="flex items-start justify-between gap-2">
-                            <dt className="text-[#5A6870] dark:text-[#93A0A6] shrink-0">Examination date</dt>
+                            <dt className="text-[#5A6870] dark:text-[#93A0A6] shrink-0">Event date</dt>
                             <dd className="text-right font-mono text-[#111B20] dark:text-[#E8E8DE] tabular-nums">
                               {formatDateOnly(quiz.quizStartsAt || quiz.endedAt)}
                             </dd>
@@ -1222,71 +1235,118 @@ export function ParticipantPortal({ onExamActiveChange, onNavigate }: Participan
                 </div>
               )}
 
-              {/* Protected Webinar Joining Link */}
-              {getEffectiveEventType(selectedDetail) === 'WEBINAR' && (
-                <div className="rounded-sm border border-sky-500/35 bg-sky-50/70 p-4 text-xs dark:bg-sky-950/25 space-y-2">
-                  <p className="font-semibold text-sky-900 dark:text-sky-200">
-                    Platform: {selectedDetail.webinarConfig?.platform ?? 'ZOOM'}
-                    {selectedDetail.webinarConfig?.date
-                      ? ` · ${selectedDetail.webinarConfig.date}`
-                      : ''}
-                    {selectedDetail.webinarConfig?.startTime
-                      ? ` (${selectedDetail.webinarConfig.startTime}${selectedDetail.webinarConfig.endTime ? ` – ${selectedDetail.webinarConfig.endTime}` : ''})`
-                      : ''}
-                  </p>
-                  {selectedDetail.isRegistered ? (
-                    <div className="space-y-2.5">
-                      {(selectedDetail.webinarConfig?.platform ?? 'ZOOM') === 'ZOOM' &&
-                        selectedDetail.webinarConfig?.sdkEnabled && (
+              {/* Protected Live Streaming / Zoom Section (WEBINAR & Zoom-enabled QUIZ) */}
+              {(() => {
+                const detailType = getEffectiveEventType(selectedDetail);
+                const wc = selectedDetail.webinarConfig;
+                const showLiveSection =
+                  detailType === 'WEBINAR' ||
+                  (detailType === 'QUIZ' && wc && wc.platform !== 'NONE');
+                if (!showLiveSection) return null;
+
+                const eventBadge = deriveEventAvailabilityBadge(selectedDetail);
+                const zoomBadge = deriveZoomAvailabilityBadge(selectedDetail);
+                const platformLabel =
+                  wc?.platform === 'YOUTUBE_LIVE'
+                    ? 'YouTube Live'
+                    : wc?.platform === 'OTHER'
+                      ? 'External Live Stream'
+                      : wc?.platform === 'NONE'
+                        ? 'No live stream'
+                        : 'Zoom';
+                const zoomReady =
+                  (wc?.platform ?? 'ZOOM') === 'ZOOM' &&
+                  Boolean(wc?.sdkEnabled || wc?.externalMeetingId || wc?.zoomMeetingStatus === 'LIVE');
+
+                return (
+                  <div className="rounded-sm border border-sky-500/35 bg-sky-50/70 p-4 text-xs dark:bg-sky-950/25 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="font-semibold text-sky-900 dark:text-sky-200">
+                        Live Session: {platformLabel}
+                        {wc?.date ? ` · ${wc.date}` : ''}
+                        {wc?.startTime
+                          ? ` (${wc.startTime}${wc.endTime ? ` – ${wc.endTime}` : ''} IST)`
+                          : ''}
+                      </p>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="rounded-sm border border-[#0F766E]/35 bg-[#0F766E]/10 px-2 py-0.5 text-[10px] font-semibold text-[#0F766E] dark:text-[#66D6CB]">
+                          {eventBadge}
+                        </span>
+                        {zoomBadge && (
+                          <span className="rounded-sm border border-sky-600/35 bg-white/80 dark:bg-[#111B20] px-2 py-0.5 text-[10px] font-semibold text-sky-900 dark:text-sky-200">
+                            {zoomBadge}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    {selectedDetail.isRegistered ? (
+                      <div className="space-y-2.5">
+                        {wc?.zoomParticipantInstructions && (
+                          <p className="text-[11px] text-[#3E4D54] dark:text-[#A6B1B6]">
+                            {wc.zoomParticipantInstructions}
+                          </p>
+                        )}
+                        {zoomReady && (
                           <LiveQuizZoomPanel
-                            connectLabel="Join Webinar in Portal"
-                            meetingStatus={selectedDetail.webinarConfig?.zoomMeetingStatus}
+                            connectLabel={
+                              detailType === 'WEBINAR'
+                                ? 'Join Webinar in Portal'
+                                : 'Join Zoom Stream'
+                            }
+                            meetingStatus={wc?.zoomMeetingStatus}
                             trackAttendance={true}
                             target={{
                               quizId: selectedDetail.id,
                               mode: 'MEETING_SDK',
-                              meetingNumber: selectedDetail.webinarConfig.externalMeetingId,
+                              meetingNumber: wc?.externalMeetingId,
                               userName: user.fullName || user.participantId || 'Participant',
+                              ...(wc?.zoomParticipantInstructions
+                                ? { instructions: wc.zoomParticipantInstructions }
+                                : {}),
                             }}
                           />
                         )}
-                      {revealedJoinLink?.eventId === selectedDetail.id ? (
-                        <a
-                          href={revealedJoinLink.url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex min-h-[38px] items-center gap-1.5 rounded-sm bg-[#0F766E] px-4 text-xs font-semibold text-white hover:bg-[#0D9488]"
-                        >
-                          <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-                          Open Protected Webinar Link
-                        </a>
-                      ) : (
-                        <button
-                          type="button"
-                          disabled={loadingJoinLink}
-                          onClick={() => void handleFetchJoinLink(selectedDetail.id)}
-                          className="inline-flex min-h-[36px] items-center gap-1.5 rounded-sm bg-[#0F766E] px-3.5 text-xs font-semibold text-white disabled:opacity-60"
-                        >
-                          {loadingJoinLink ? 'Verifying access...' : 'Access Joining Link'}
-                        </button>
-                      )}
-                    </div>
-                  ) : (
-                    <p className="text-[#3E4D54] dark:text-[#A6B1B6]">
-                      The joining link becomes available here once your registration is confirmed.
-                    </p>
-                  )}
-                </div>
-              )}
+                        {(detailType === 'WEBINAR' || wc?.hasProtectedJoinUrl) &&
+                          (revealedJoinLink?.eventId === selectedDetail.id ? (
+                            <a
+                              href={revealedJoinLink.url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-sm bg-[#0F766E] px-4 text-xs font-semibold text-white hover:bg-[#0D9488]"
+                            >
+                              <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                              Open Protected Joining Link
+                            </a>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={loadingJoinLink}
+                              onClick={() => void handleFetchJoinLink(selectedDetail.id)}
+                              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-sm bg-[#0F766E] px-3.5 text-xs font-semibold text-white disabled:opacity-60"
+                            >
+                              {loadingJoinLink ? 'Verifying access...' : 'Access Joining Link'}
+                            </button>
+                          ))}
+                      </div>
+                    ) : (
+                      <p className="text-[#3E4D54] dark:text-[#A6B1B6]">
+                        Live Zoom / stream access becomes available here once your registration is
+                        confirmed.
+                      </p>
+                    )}
+                  </div>
+                );
+              })()}
 
               <div className="grid grid-cols-1 gap-2.5 rounded-sm border border-[#111B20]/15 bg-[#F4F5EF] p-4 text-xs sm:grid-cols-2 dark:border-[#75838A]/30 dark:bg-[#111B20]">
                 <p>
                   <strong className="font-semibold text-[#5A6870] dark:text-[#93A0A6]">Date &amp; time:</strong>{' '}
-                  {formatDateTime(selectedDetail.quizStartsAt)}
+                  {formatIstDateTime(selectedDetail.quizStartsAt)}
                 </p>
                 <p>
                   <strong className="font-semibold text-[#5A6870] dark:text-[#93A0A6]">Registration deadline:</strong>{' '}
-                  {formatDateTime(selectedDetail.registrationClosesAt)}
+                  {formatIstDateTime(selectedDetail.registrationClosesAt)}
                 </p>
                 <p>
                   <strong className="font-semibold text-[#5A6870] dark:text-[#93A0A6]">Eligibility:</strong>{' '}

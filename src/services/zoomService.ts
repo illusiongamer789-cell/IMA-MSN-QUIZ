@@ -6,7 +6,7 @@
 // localStorage / sessionStorage.
 // ============================================================================
 
-import type { ZoomMeetingLifecycleStatus } from '../../shared/types';
+import type { ZoomConfigMode, ZoomMeetingLifecycleStatus } from '../../shared/types';
 import { workerGet, workerPost } from '../lib/workerClient';
 
 export type ZoomSignatureMode = 'VIDEO_SDK' | 'MEETING_SDK';
@@ -21,6 +21,9 @@ export interface RequestZoomSignatureResponse {
   meetingNumber?: string;
   password?: string;
   zak?: string;
+  hostAuthorized?: boolean;
+  hostAuthErrorCode?: string;
+  hostAuthNotice?: string;
 }
 
 export interface ZoomEventStatusResponse {
@@ -36,10 +39,14 @@ export interface ZoomEventStatusResponse {
   zoomEndedAt: number | null;
   canHost: boolean;
   joinAuthorized: boolean;
+  zoomMandatory?: boolean;
+  zoomConfigMode?: ZoomConfigMode;
+  zoomHostDisplayName?: string;
+  zoomParticipantInstructions?: string;
 }
 
 export interface ZoomConfigurePayload {
-  action: 'CREATE' | 'UPDATE' | 'LINK_EXISTING';
+  action: 'CREATE' | 'UPDATE' | 'LINK_EXISTING' | 'REMOVE';
   meetingNumber?: string;
   meetingPassword?: string;
   joinUrl?: string;
@@ -49,14 +56,20 @@ export interface ZoomConfigurePayload {
   durationMinutes?: number;
   alternativeHostEmails?: string[];
   replaceExisting?: boolean;
+  confirmReplaceLive?: boolean;
+  zoomMandatory?: boolean;
+  zoomConfigMode?: ZoomConfigMode;
+  zoomHostDisplayName?: string;
+  zoomParticipantInstructions?: string;
 }
 
 export interface ZoomConfigureResponse {
-  configured: true;
+  configured: boolean;
   createdViaApi: boolean;
-  meetingNumber: string;
+  meetingNumber?: string;
   hasMeetingPassword: boolean;
   status: ZoomMeetingLifecycleStatus;
+  removed?: boolean;
 }
 
 export interface ZoomHostStartResponse {
@@ -68,6 +81,8 @@ export interface ZoomHostStartResponse {
   role: 1;
   expiresAt: number;
   zak?: string;
+  hostAuthorized: boolean;
+  hostAuthErrorCode?: string;
   hostAuthNotice?: string;
   status: ZoomMeetingLifecycleStatus;
   zoomStartedAt: number;

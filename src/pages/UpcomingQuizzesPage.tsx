@@ -87,7 +87,7 @@ export function UpcomingQuizzesPage({ onNavigate }: UpcomingQuizzesPageProps) {
       setError(
         err instanceof ApiError || err instanceof Error
           ? err.message
-          : 'Unable to load upcoming quizzes right now.'
+          : 'Unable to load upcoming events right now.'
       );
     } finally {
       setLoading(false);
@@ -133,14 +133,14 @@ export function UpcomingQuizzesPage({ onNavigate }: UpcomingQuizzesPageProps) {
               className="inline-flex min-h-[36px] items-center gap-1.5 rounded-sm border border-[#111B20]/20 bg-white px-3 text-xs font-semibold text-[#111B20] hover:border-[#0F766E] hover:text-[#0F766E] transition-colors dark:border-[#75838A]/45 dark:bg-[#172329] dark:text-[#E8E8DE] dark:hover:border-[#66D6CB] dark:hover:text-[#66D6CB]"
             >
               <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>{user ? 'Back to My Quizzes' : 'Back to Arena'}</span>
+              <span>{user ? 'Back to My Events' : 'Back to Arena'}</span>
             </button>
             <div>
               <p className="type-eyebrow text-[#0F766E] dark:text-[#66D6CB]">
                 Schedule &amp; registration
               </p>
               <h1 className="mt-1 type-page-title text-[#111B20] dark:text-[#E8E8DE]">
-                Upcoming quizzes
+                Upcoming events
               </h1>
               <p className="mt-1.5 type-secondary type-prose text-[#3E4D54] dark:text-[#E8E8DE]/80">
                 Ordered from soonest to latest across all official IMA MSN tiers.
@@ -189,7 +189,7 @@ export function UpcomingQuizzesPage({ onNavigate }: UpcomingQuizzesPageProps) {
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Search by title, category, or committee..."
-            aria-label="Search upcoming quizzes"
+            aria-label="Search upcoming events"
             className="w-full min-h-[42px] rounded-sm border border-[#111B20]/20 bg-white pl-9 pr-3.5 text-sm text-[#111B20] placeholder-[#5A6870] focus:border-[#0F766E] focus:outline-none dark:border-[#75838A]/45 dark:bg-[#172329] dark:text-[#E8E8DE] dark:placeholder-[#93A0A6] dark:focus:border-[#66D6CB]"
           />
         </div>
@@ -221,16 +221,16 @@ export function UpcomingQuizzesPage({ onNavigate }: UpcomingQuizzesPageProps) {
 
       {/* Upcoming Grid */}
       {loading ? (
-        <SectionPulseLoader label="Loading upcoming quiz schedule..." cards={6} />
+        <SectionPulseLoader label="Loading upcoming event schedule..." cards={6} />
       ) : filtered.length === 0 ? (
         <div className="rounded-sm border border-dashed border-[#111B20]/25 bg-white px-6 py-14 text-center dark:border-[#75838A]/35 dark:bg-[#172329]">
           <Calendar className="mx-auto h-8 w-8 text-[#5A6870] dark:text-[#93A0A6]" aria-hidden="true" />
           <h2 className="mt-3 type-card-title text-[#111B20] dark:text-[#E8E8DE]">
-            {quizzes.length === 0 ? 'No upcoming quizzes scheduled yet' : 'No matching upcoming quizzes'}
+            {quizzes.length === 0 ? 'No upcoming events scheduled yet' : 'No matching upcoming events'}
           </h2>
           <p className="mt-1.5 type-secondary text-[#3E4D54] dark:text-[#E8E8DE]/75">
             {quizzes.length === 0
-              ? 'New official examinations will appear here as soon as they are published.'
+              ? 'New official events will appear here as soon as they are published.'
               : 'Try clearing your search or switching the competition scope filter.'}
           </p>
         </div>
@@ -342,7 +342,7 @@ export function UpcomingQuizzesPage({ onNavigate }: UpcomingQuizzesPageProps) {
           className="fixed inset-0 z-50 flex items-center justify-center bg-[#111B20]/60 dark:bg-[#090F12]/80 backdrop-blur-[2px] p-4 overflow-y-auto"
           role="dialog"
           aria-modal="true"
-          aria-label="Upcoming quiz details"
+          aria-label="Upcoming event details"
           onClick={() => setSelectedDetail(null)}
         >
           <motion.div
@@ -371,7 +371,7 @@ export function UpcomingQuizzesPage({ onNavigate }: UpcomingQuizzesPageProps) {
                 <button
                   type="button"
                   onClick={() => setSelectedDetail(null)}
-                  aria-label="Close quiz details"
+                  aria-label="Close event details"
                   className="p-2 rounded-sm text-[#5A6870] hover:bg-[#EAECE4] dark:text-[#93A0A6] dark:hover:bg-[#111B20]"
                 >
                   <X className="h-5 w-5" aria-hidden="true" />

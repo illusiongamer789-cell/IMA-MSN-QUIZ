@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { PhoneOff, Play, RefreshCw, Video } from 'lucide-react';
+import { AlertTriangle, PhoneOff, Play, RefreshCw, Video } from 'lucide-react';
+import { formatZoomLifecycleLabel } from '../../../shared/zoomUrl';
 import {
   endEventZoomSession,
   getEventZoomStatus,
@@ -14,6 +15,10 @@ interface ZoomHostControlsPanelProps {
   eventTitle: string;
   hostName: string;
   startLabel?: string;
+  registeredCount?: number;
+  liveQuizStatus?: string;
+  /** Shows an alert when the quiz ended while Zoom is still LIVE. */
+  orphanedWarning?: string;
 }
 
 /**
@@ -26,6 +31,9 @@ export const ZoomHostControlsPanel = React.memo(function ZoomHostControlsPanel({
   eventTitle,
   hostName,
   startLabel = 'Start Live Stream',
+  registeredCount,
+  liveQuizStatus,
+  orphanedWarning,
 }: ZoomHostControlsPanelProps) {
   const [status, setStatus] = useState<ZoomEventStatusResponse | null>(null);
   const [loading, setLoading] = useState(false);
@@ -64,12 +72,16 @@ export const ZoomHostControlsPanel = React.memo(function ZoomHostControlsPanel({
       const key = `start_${eventId}_${Math.floor(Date.now() / 15_000)}`;
       const res = await startEventZoomSession(eventId, { idempotencyKey: key });
       setActiveHostJoin(res);
-      setNotice(
-        res.hostAuthNotice ??
-          (res.alreadyLive
-            ? 'Zoom session is already live. You can join as host below.'
-            : 'Zoom meeting authorized. Click Join as Host below to start broadcasting.')
-      );
+      if (res.hostAuthorized === false) {
+        setNotice(null);
+      } else {
+        setNotice(
+          res.hostAuthNotice ??
+            (res.alreadyLive
+              ? 'Zoom session is already live and host ZAK token is verified. Click Join Zoom as Host below to reconnect.'
+              : 'Zoom meeting authorized with host ZAK token. Click Join Zoom as Host below to start broadcasting.')
+        );
+      }
       await loadStatus();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to start Zoom session.');
@@ -97,6 +109,7 @@ export const ZoomHostControlsPanel = React.memo(function ZoomHostControlsPanel({
 
   const currentLifecycle = status?.status ?? 'NOT_CONFIGURED';
   const isLive = currentLifecycle === 'LIVE';
+  const isMandatoryMissing = Boolean(status?.zoomMandatory && !status?.meetingConfigured);
 
   return (
     <section
@@ -111,11 +124,14 @@ export const ZoomHostControlsPanel = React.memo(function ZoomHostControlsPanel({
               Zoom Live Video / Webinar Controls
             </h3>
             <p className="text-[11px] text-[#5A6870] dark:text-[#93A0A6]">
-              Status:{' '}
+              Zoom:{' '}
               <strong className="font-mono text-[#111B20] dark:text-[#E8E8DE]">
-                {currentLifecycle}
+                {formatZoomLifecycleLabel(currentLifecycle)}
               </strong>
-              {status?.meetingNumber ? ` · Meeting ${status.meetingNumber}` : ''}
+              {status?.meetingNumber ? ` · ID ${status.meetingNumber}` : ''}
+              {liveQuizStatus ? ` · Quiz: ${liveQuizStatus}` : ''}
+              {typeof registeredCount === 'number' ? ` · Registered: ${registeredCount}` : ''}
+              {status?.zoomMandatory ? ' · Mandatory' : ''}
             </p>
           </div>
         </div>
@@ -135,7 +151,7 @@ export const ZoomHostControlsPanel = React.memo(function ZoomHostControlsPanel({
           {!isLive ? (
             <button
               type="button"
-              disabled={busy !== null}
+              disabled={busy !== null || isMandatoryMissing}
               onClick={() => void handleStart()}
               className="inline-flex min-h-[36px] items-center gap-1.5 rounded-sm bg-[#B9D96B] px-3.5 text-xs font-semibold text-[#111B20] hover:bg-[#66D6CB] disabled:opacity-50"
             >
@@ -143,18 +159,73 @@ export const ZoomHostControlsPanel = React.memo(function ZoomHostControlsPanel({
               <span>{busy === 'start' ? 'Starting Zoom...' : startLabel}</span>
             </button>
           ) : (
-            <button
-              type="button"
-              disabled={busy !== null}
-              onClick={() => setConfirmEndOpen(true)}
-              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-sm border border-rose-500/45 bg-rose-50 dark:bg-rose-950/35 px-3 text-xs font-semibold text-rose-800 dark:text-rose-200 hover:bg-rose-100 disabled:opacity-50"
-            >
-              <PhoneOff className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>End Zoom Session</span>
-            </button>
+            <>
+              {!activeHostJoin && (
+                <button
+                  type="button"
+                  disabled={busy !== null}
+                  onClick={() => void handleStart()}
+                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-sm bg-[#B9D96B] px-3 text-xs font-semibold text-[#111B20] hover:bg-[#66D6CB] disabled:opacity-50"
+                >
+                  <Video className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>{busy === 'start' ? 'Reconnecting...' : 'Reconnect Zoom'}</span>
+                </button>
+              )}
+              <button
+                type="button"
+                disabled={busy !== null}
+                onClick={() => setConfirmEndOpen(true)}
+                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-sm border border-rose-500/45 bg-rose-50 dark:bg-rose-950/35 px-3 text-xs font-semibold text-rose-800 dark:text-rose-200 hover:bg-rose-100 disabled:opacity-50"
+              >
+                <PhoneOff className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>End Zoom Meeting</span>
+              </button>
+            </>
           )}
         </div>
       </div>
+
+      {orphanedWarning && isLive && (
+        <div
+          role="alert"
+          className="flex items-start gap-2 rounded-sm border border-amber-500/45 bg-amber-50 dark:bg-amber-950/35 px-3 py-2 text-xs text-amber-900 dark:text-amber-200"
+        >
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+          <span>{orphanedWarning}</span>
+        </div>
+      )}
+
+      {activeHostJoin?.hostAuthorized === false && (
+        <div
+          role="alert"
+          className="flex items-start gap-2 rounded-sm border border-amber-500/45 bg-amber-50 dark:bg-amber-950/35 px-3 py-2 text-xs text-amber-900 dark:text-amber-200"
+        >
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+          <span>
+            <strong>Host authorization not verified:</strong>{' '}
+            {activeHostJoin.hostAuthNotice ??
+              'A host ZAK token could not be issued. Verify user:read:zak:admin and ZOOM_DEFAULT_HOST_USER_ID before relying on host controls.'}
+            {activeHostJoin.hostAuthErrorCode ? (
+              <span className="ml-1 font-mono text-[10px] opacity-80">
+                ({activeHostJoin.hostAuthErrorCode})
+              </span>
+            ) : null}
+          </span>
+        </div>
+      )}
+
+      {isMandatoryMissing && (
+        <div
+          role="alert"
+          className="flex items-start gap-2 rounded-sm border border-amber-500/45 bg-amber-50 dark:bg-amber-950/35 px-3 py-2 text-xs text-amber-900 dark:text-amber-200"
+        >
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+          <span>
+            Zoom is marked as mandatory for this event, but no meeting is configured yet. An admin
+            must add or auto-create a Zoom meeting before starting the live session.
+          </span>
+        </div>
+      )}
 
       {confirmEndOpen && (
         <div
@@ -207,14 +278,14 @@ export const ZoomHostControlsPanel = React.memo(function ZoomHostControlsPanel({
 
       {activeHostJoin && (
         <LiveQuizZoomPanel
-          connectLabel="Join as Host"
+          connectLabel="Join Zoom as Host"
           meetingStatus={currentLifecycle}
           target={{
             quizId: eventId,
             mode: 'MEETING_SDK',
             meetingNumber: activeHostJoin.meetingNumber,
             passcode: activeHostJoin.password,
-            userName: hostName || 'Quiz Master Host',
+            userName: status?.zoomHostDisplayName || hostName || 'Quiz Master Host',
             initialHostAuth: {
               signature: activeHostJoin.signature,
               clientId: activeHostJoin.clientId,

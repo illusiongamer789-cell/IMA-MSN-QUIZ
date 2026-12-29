@@ -51,7 +51,7 @@ export function Navbar({ currentRoute, onNavigate }: NavbarProps) {
           ]
         : [
             { label: 'Arena', route: '/' },
-            { label: 'My Quizzes', route: '/participant' },
+            { label: 'My Events', route: '/participant' },
             { label: 'Team', route: '/team' },
             { label: 'Contact', route: '/contact' },
           ];
@@ -59,9 +59,9 @@ export function Navbar({ currentRoute, onNavigate }: NavbarProps) {
   const drawerNavItems: Array<{ label: string; route: AppRoute }> = isParticipant
     ? [
         { label: 'Arena', route: '/' },
-        { label: 'My Quizzes', route: '/participant' },
-        { label: 'Upcoming Quizzes', route: '/upcoming-quizzes' },
-        { label: 'Previous Quizzes', route: '/previous-quizzes' },
+        { label: 'My Events', route: '/participant' },
+        { label: 'Upcoming Events', route: '/upcoming-quizzes' },
+        { label: 'Previous Events', route: '/previous-quizzes' },
         { label: 'Fairplay Policy', route: '/fairplay' },
         { label: 'IMA & MSN Team', route: '/team' },
         { label: 'Contact Us', route: '/contact' },

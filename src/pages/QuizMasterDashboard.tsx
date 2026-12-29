@@ -474,8 +474,8 @@ export function QuizMasterDashboard({ onNavigate }: QuizMasterDashboardProps) {
 
       {assignedQuizzes.length === 0 ? (
         <EmptyState
-          title="No examinations assigned to you yet"
-          description="Only examinations assigned by the National Council Administrator appear here. Contact an Administrator to assign you to a quiz event."
+          title="No events assigned to you yet"
+          description="Only events assigned by the National Council Administrator appear here. Contact an Administrator to assign you to an event."
         />
       ) : (
         <div className="space-y-6">
@@ -486,7 +486,7 @@ export function QuizMasterDashboard({ onNavigate }: QuizMasterDashboardProps) {
                 htmlFor="qm-quiz-select"
                 className="block text-xs font-semibold text-[#5A6870] dark:text-[#93A0A6]"
               >
-                Active assigned examination
+                Active assigned event
               </label>
               <select
                 id="qm-quiz-select"
@@ -566,8 +566,23 @@ export function QuizMasterDashboard({ onNavigate }: QuizMasterDashboardProps) {
             const disregardedCount = workspace.questions.filter((q) => q.isDisregarded).length;
 
             if (isQuizCompleted) {
+              const hasActiveZoomOnCompletedQuiz =
+                workspace.quiz.webinarConfig?.platform === 'ZOOM' &&
+                (workspace.quiz.webinarConfig.zoomMeetingStatus === 'LIVE' ||
+                  workspace.quiz.webinarConfig.zoomMeetingStatus === 'STARTING');
               return (
-                <section className="rounded-sm border border-[#111B20]/15 dark:border-[#75838A]/30 bg-white dark:bg-[#172329] p-5 sm:p-8 space-y-5 shadow-sm">
+                <div className="space-y-4">
+                  {hasActiveZoomOnCompletedQuiz && (
+                    <ZoomHostControlsPanel
+                      eventId={workspace.quiz.id}
+                      eventTitle={workspace.quiz.title}
+                      hostName={user?.fullName || 'Quiz Master'}
+                      registeredCount={workspace.registrations.length}
+                      liveQuizStatus={workspace.quiz.status}
+                      orphanedWarning="This quiz has ended, but the linked Zoom meeting is still active. End it below when you finish closing remarks so the session is not left running."
+                    />
+                  )}
+                  <section className="rounded-sm border border-[#111B20]/15 dark:border-[#75838A]/30 bg-white dark:bg-[#172329] p-5 sm:p-8 space-y-5 shadow-sm">
                   <div className="space-y-2">
                     <p className="inline-flex items-center gap-1.5 type-eyebrow text-[#0F766E] dark:text-[#66D6CB]">
                       <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
@@ -643,19 +658,24 @@ export function QuizMasterDashboard({ onNavigate }: QuizMasterDashboardProps) {
                       Review / Manage Questions
                     </button>
                   </div>
-                </section>
+                  </section>
+                </div>
               );
             }
 
             if (joinedQuizId !== workspace.quiz.id) {
               return (
                 <div className="space-y-4">
-                  <ZoomHostControlsPanel
-                    eventId={workspace.quiz.id}
-                    eventTitle={workspace.quiz.title}
-                    hostName={user?.fullName || 'Quiz Master'}
-                    startLabel="Start Live Stream"
-                  />
+                  {workspace.quiz.webinarConfig?.platform !== 'NONE' && (
+                    <ZoomHostControlsPanel
+                      eventId={workspace.quiz.id}
+                      eventTitle={workspace.quiz.title}
+                      hostName={user?.fullName || 'Quiz Master'}
+                      startLabel="Start Live Session"
+                      registeredCount={workspace.registrations.length}
+                      liveQuizStatus={workspace.quiz.status}
+                    />
+                  )}
                   <section className="rounded-sm border border-[#111B20]/15 dark:border-[#75838A]/30 bg-white dark:bg-[#172329] p-5 sm:p-8 space-y-5 shadow-sm">
                     <div className="space-y-2">
                       <p className="type-eyebrow text-[#0F766E] dark:text-[#66D6CB]">
@@ -742,12 +762,16 @@ export function QuizMasterDashboard({ onNavigate }: QuizMasterDashboardProps) {
 
             return (
               <div className="space-y-4">
-                <ZoomHostControlsPanel
-                  eventId={workspace.quiz.id}
-                  eventTitle={workspace.quiz.title}
-                  hostName={user?.fullName || 'Quiz Master'}
-                  startLabel="Start Live Stream"
-                />
+                {workspace.quiz.webinarConfig?.platform !== 'NONE' && (
+                  <ZoomHostControlsPanel
+                    eventId={workspace.quiz.id}
+                    eventTitle={workspace.quiz.title}
+                    hostName={user?.fullName || 'Quiz Master'}
+                    startLabel="Start Live Session"
+                    registeredCount={workspace.registrations.length}
+                    liveQuizStatus={workspace.quiz.status}
+                  />
+                )}
                 <LiveControlRoom
                   quizId={workspace.quiz.id}
                   readiness={workspace.readiness}

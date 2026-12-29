@@ -519,11 +519,26 @@ export function AdminDashboard({ onNavigate }: AdminDashboardProps) {
       savedEventId = created.id;
       setBanner({ type: 'success', text: 'Event created successfully.' });
     }
-    if (savedEventId && payload.eventType === 'WEBINAR' && rawJoinUrl) {
-      await saveWebinarJoinLink(savedEventId, rawJoinUrl);
-    }
-    if (savedEventId && payload.eventType === 'WEBINAR' && payload.zoomSetup) {
-      await configureEventZoom(savedEventId, payload.zoomSetup as ZoomConfigurePayload);
+    const isStreamEligible =
+      payload.eventType === 'WEBINAR' || payload.eventType === 'QUIZ';
+    if (savedEventId && isStreamEligible && (rawJoinUrl || payload.zoomSetup)) {
+      try {
+        if (rawJoinUrl && !payload.zoomSetup) {
+          await saveWebinarJoinLink(savedEventId, rawJoinUrl);
+        }
+        if (payload.zoomSetup) {
+          await configureEventZoom(savedEventId, payload.zoomSetup as ZoomConfigurePayload);
+        }
+      } catch (err) {
+        await Promise.all([loadAllData(), refreshStatus()]);
+        const detail = err instanceof Error ? err.message : 'Zoom configuration failed.';
+        if (!existingId) {
+          throw new Error(
+            `Event was created, but Zoom setup did not finish (${detail}). Close this form and edit the existing event instead of creating a duplicate.`
+          );
+        }
+        throw new Error(`Event details were saved, but Zoom setup did not finish (${detail}).`);
+      }
     }
     await Promise.all([loadAllData(), refreshStatus()]);
   };
@@ -856,7 +871,7 @@ export function AdminDashboard({ onNavigate }: AdminDashboardProps) {
         <section className="space-y-6">
           <div className="grid grid-cols-2 gap-px rounded-sm border border-[#111B20]/15 dark:border-[#75838A]/30 bg-[#111B20]/15 dark:bg-[#75838A]/25 sm:grid-cols-4 lg:grid-cols-7">
             {[
-              { label: 'Total quizzes', value: stats?.totalQuizzes ?? 0, text: 'text-[#111B20] dark:text-[#E8E8DE]' },
+              { label: 'Total events', value: stats?.totalQuizzes ?? 0, text: 'text-[#111B20] dark:text-[#E8E8DE]' },
               { label: 'Upcoming', value: stats?.upcomingQuizzes ?? 0, text: 'text-[#0F766E] dark:text-[#66D6CB]' },
               { label: 'Active live', value: stats?.activeQuizzes ?? 0, text: 'text-rose-600 dark:text-rose-400' },
               { label: 'Completed', value: stats?.completedQuizzes ?? 0, text: 'text-[#3F6212] dark:text-[#B9D96B]' },
@@ -889,7 +904,7 @@ export function AdminDashboard({ onNavigate }: AdminDashboardProps) {
             <div className="rounded-sm border border-[#111B20]/15 dark:border-[#75838A]/30 bg-white dark:bg-[#172329] overflow-hidden shadow-sm">
               <div className="border-b border-[#111B20]/12 dark:border-[#75838A]/25 px-5 py-3.5">
                 <h2 className="type-sub-title text-[#111B20] dark:text-[#E8E8DE]">
-                  Recent examination events
+                  Recent events
                 </h2>
               </div>
               <div className="overflow-x-auto">
@@ -1257,12 +1272,12 @@ export function AdminDashboard({ onNavigate }: AdminDashboardProps) {
                   Event-to-quiz master assignments
                 </h2>
                 <p className="text-xs text-[#5A6870] dark:text-[#93A0A6]">
-                  Assign, reassign, or revoke Quiz Master access per examination event.
+                  Assign, reassign, or revoke Quiz Master access per event.
                 </p>
               </div>
               {quizzes.length === 0 || quizMasters.length === 0 ? (
                 <div className="p-6 text-sm text-[#5A6870] dark:text-[#93A0A6]">
-                  Create at least one Quiz Event and one Quiz Master account to manage assignments.
+                  Create at least one Event and one Quiz Master account to manage assignments.
                 </div>
               ) : (
                 <div className="divide-y divide-[#111B20]/10 dark:divide-[#75838A]/20">
@@ -1323,12 +1338,12 @@ export function AdminDashboard({ onNavigate }: AdminDashboardProps) {
                 />
               </div>
               <select
-                aria-label="Filter registrations by quiz"
+                aria-label="Filter registrations by event"
                 value={regQuizFilter}
                 onChange={(e) => setRegQuizFilter(e.target.value)}
                 className="min-h-[42px] rounded-sm border border-[#111B20]/20 dark:border-[#75838A]/35 bg-[#F4F5EF] dark:bg-[#111B20] px-3 text-sm text-[#111B20] dark:text-[#E8E8DE] focus:border-[#0F766E] dark:focus:border-[#66D6CB] focus:outline-none"
               >
-                <option value="">All Quiz Events</option>
+                <option value="">All Events</option>
                 {quizzes.map((q) => (
                   <option key={q.id} value={q.id}>
                     {q.title}
@@ -1362,7 +1377,7 @@ export function AdminDashboard({ onNavigate }: AdminDashboardProps) {
           {filteredRegistrations.length === 0 ? (
             <EmptyState
               title="No participants registered"
-              description="Participant registrations will appear here once medical students register for a published quiz event."
+              description="Participant registrations will appear here once medical students register for a published event."
             />
           ) : (
             <div className="rounded-sm border border-[#111B20]/15 dark:border-[#75838A]/30 bg-white dark:bg-[#172329] overflow-hidden shadow-sm">
@@ -1375,7 +1390,7 @@ export function AdminDashboard({ onNavigate }: AdminDashboardProps) {
                       <th className="px-4 py-3 font-semibold">College / Batch</th>
                       <th className="px-4 py-3 font-semibold">State</th>
                       <th className="px-4 py-3 font-semibold">Contact</th>
-                      <th className="px-4 py-3 font-semibold">Quiz Event</th>
+                      <th className="px-4 py-3 font-semibold">Event</th>
                       <th className="px-4 py-3 font-semibold">Registered</th>
                     </tr>
                   </thead>

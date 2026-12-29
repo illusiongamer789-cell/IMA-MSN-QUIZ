@@ -69,7 +69,7 @@ export function AppBootSplash({ visible }: AppBootSplashProps) {
 }
 
 export function SectionPulseLoader({
-  label = 'Loading quizzes...',
+  label = 'Loading events...',
   cards = 3,
 }: {
   label?: string;

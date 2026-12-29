@@ -13,6 +13,10 @@ import {
   READING_TIME_OPTIONS,
 } from '../../../shared/liveEngine';
 import { normalizePhotoCrop } from '../../../shared/photoCrop';
+import {
+  parseZoomMeetingUrl,
+  sanitizeZoomMeetingDigits,
+} from '../../../shared/zoomUrl';
 import type {
   EventCoordinatorAssignment,
   EventCoordinatorRole,
@@ -24,6 +28,7 @@ import type {
   QuizStatus,
   ReadingTimeSeconds,
   WebinarPlatform,
+  ZoomConfigMode,
 } from '../../../shared/types';
 import { useAuth } from '../../context/AuthContext';
 import { listEventCoordinatorCandidates } from '../../services/eventService';
@@ -143,21 +148,41 @@ export function EventFormModal({
     initialQuiz?.quizCoordinatorIds ?? []
   );
 
-  // Webinar configuration
-  const [webinarPlatform, setWebinarPlatform] = useState<WebinarPlatform>(
-    initialQuiz?.webinarConfig?.platform ?? 'ZOOM'
-  );
+  // Live Streaming / Zoom configuration (shared by BOTH QUIZ and WEBINAR events)
+  const initialEventType = getEffectiveEventType(initialQuiz);
+  const initialPlatform: WebinarPlatform =
+    initialQuiz?.webinarConfig?.platform ?? (initialEventType === 'WEBINAR' ? 'ZOOM' : 'NONE');
+  const [webinarPlatform, setWebinarPlatform] = useState<WebinarPlatform>(initialPlatform);
   const [webinarDate, setWebinarDate] = useState(initialQuiz?.webinarConfig?.date ?? '');
   const [webinarStartTime, setWebinarStartTime] = useState(
     initialQuiz?.webinarConfig?.startTime ?? ''
   );
   const [webinarEndTime, setWebinarEndTime] = useState(initialQuiz?.webinarConfig?.endTime ?? '');
   const [webinarJoinUrl, setWebinarJoinUrl] = useState('');
+  const [zoomConfigMode, setZoomConfigMode] = useState<ZoomConfigMode>(() => {
+    if (initialQuiz?.webinarConfig?.zoomConfigMode) {
+      return initialQuiz.webinarConfig.zoomConfigMode;
+    }
+    if (initialQuiz?.webinarConfig?.externalMeetingId) {
+      return 'LINK_EXISTING';
+    }
+    return 'CONFIGURE_LATER';
+  });
   const [zoomMeetingNumber, setZoomMeetingNumber] = useState(
     initialQuiz?.webinarConfig?.externalMeetingId ?? ''
   );
   const [zoomMeetingPassword, setZoomMeetingPassword] = useState('');
-  const [zoomAutoCreate, setZoomAutoCreate] = useState(false);
+  const [zoomMandatory, setZoomMandatory] = useState<boolean>(
+    initialQuiz?.webinarConfig?.zoomMandatory ?? false
+  );
+  const [zoomHostDisplayName, setZoomHostDisplayName] = useState(
+    initialQuiz?.webinarConfig?.zoomHostDisplayName ?? ''
+  );
+  const [zoomParticipantInstructions, setZoomParticipantInstructions] = useState(
+    initialQuiz?.webinarConfig?.zoomParticipantInstructions ?? ''
+  );
+  const [zoomRemoveRequested, setZoomRemoveRequested] = useState(false);
+  const [confirmReplaceLive, setConfirmReplaceLive] = useState(false);
   const [webinarHostIds, setWebinarHostIds] = useState<string[]>(
     initialQuiz?.webinarConfig?.hostIds ?? []
   );
@@ -167,6 +192,32 @@ export function EventFormModal({
   const [webinarCoordinatorIds, setWebinarCoordinatorIds] = useState<string[]>(
     initialQuiz?.webinarConfig?.coordinatorIds ?? []
   );
+
+  const existingZoomStatus = initialQuiz?.webinarConfig?.zoomMeetingStatus;
+  const existingMeetingId = initialQuiz?.webinarConfig?.externalMeetingId ?? '';
+  const isExistingZoomLive =
+    existingZoomStatus === 'LIVE' || existingZoomStatus === 'STARTING';
+
+  const parsedZoomLink = useMemo(() => {
+    if (!webinarJoinUrl.trim()) return null;
+    return parseZoomMeetingUrl(webinarJoinUrl.trim());
+  }, [webinarJoinUrl]);
+
+  const handleZoomUrlChange = (value: string) => {
+    setWebinarJoinUrl(value);
+    setZoomRemoveRequested(false);
+    const trimmed = value.trim();
+    if (!trimmed) return;
+    const parsed = parseZoomMeetingUrl(trimmed);
+    if (parsed.isValid) {
+      if (parsed.meetingNumber) {
+        setZoomMeetingNumber(parsed.meetingNumber);
+      }
+      if (parsed.passcode) {
+        setZoomMeetingPassword(parsed.passcode);
+      }
+    }
+  };
 
   // Offline event configuration
   const [offlineDate, setOfflineDate] = useState(initialQuiz?.offlineConfig?.date ?? '');
@@ -332,15 +383,57 @@ export function EventFormModal({
       setError(parsedFlyer.error ?? 'Invalid flyer URL.');
       return;
     }
-    if (eventType === 'WEBINAR' && webinarJoinUrl.trim()) {
+    const isStreamEligible = eventType === 'WEBINAR' || eventType === 'QUIZ';
+    if (isStreamEligible && webinarPlatform === 'ZOOM' && !zoomRemoveRequested) {
+      if (zoomConfigMode === 'LINK_EXISTING') {
+        const cleanedDigits = sanitizeZoomMeetingDigits(zoomMeetingNumber);
+        if (webinarJoinUrl.trim()) {
+          const parsed = parseZoomMeetingUrl(webinarJoinUrl.trim());
+          if (!parsed.isValid) {
+            setError(parsed.error ?? 'Please enter a valid Zoom meeting URL.');
+            return;
+          }
+        } else if (!cleanedDigits && !existingMeetingId) {
+          setError('Enter a valid Zoom meeting URL (or 9–12 digit Meeting ID), or switch to Configure later.');
+          return;
+        }
+        if (zoomMeetingNumber.trim() && !cleanedDigits) {
+          setError('Zoom Meeting ID must contain 9 to 12 digits.');
+          return;
+        }
+      }
+
+      const changingExistingLive =
+        isExistingZoomLive &&
+        existingMeetingId &&
+        ((zoomConfigMode === 'LINK_EXISTING' &&
+          sanitizeZoomMeetingDigits(zoomMeetingNumber) &&
+          sanitizeZoomMeetingDigits(zoomMeetingNumber) !== existingMeetingId) ||
+          zoomConfigMode === 'AUTO_CREATE');
+      if (changingExistingLive && !confirmReplaceLive) {
+        setError('This Zoom meeting is currently live or starting. Check the confirmation box before replacing it.');
+        return;
+      }
+    }
+
+    if (zoomRemoveRequested && isExistingZoomLive && !confirmReplaceLive) {
+      setError('This Zoom meeting is currently live or starting. Check the confirmation box before removing it.');
+      return;
+    }
+
+    if (
+      isStreamEligible &&
+      (webinarPlatform === 'YOUTUBE_LIVE' || webinarPlatform === 'OTHER') &&
+      webinarJoinUrl.trim()
+    ) {
       try {
         const parsed = new URL(webinarJoinUrl.trim());
         if (parsed.protocol !== 'https:') {
-          setError('Webinar joining URL must use HTTPS.');
+          setError('Live streaming URL must use HTTPS.');
           return;
         }
       } catch {
-        setError('Please enter a valid HTTPS webinar joining URL.');
+        setError('Please enter a valid HTTPS live streaming URL.');
         return;
       }
     }
@@ -358,6 +451,58 @@ export function EventFormModal({
         : eventType === 'OFFLINE' && offlineDate
           ? `${offlineDate}T${offlineStartTime || '09:00'}`
           : quizStartsAt;
+
+    const zoomSetup = (() => {
+      if (!isStreamEligible) return undefined;
+      if (zoomRemoveRequested && existingMeetingId) {
+        return {
+          action: 'REMOVE' as const,
+          confirmReplaceLive: confirmReplaceLive || undefined,
+          zoomMandatory: false,
+          zoomConfigMode: 'CONFIGURE_LATER' as const,
+        };
+      }
+      if (webinarPlatform !== 'ZOOM') return undefined;
+
+      const meta = {
+        zoomMandatory,
+        zoomConfigMode,
+        zoomHostDisplayName: zoomHostDisplayName.trim() || undefined,
+        zoomParticipantInstructions: zoomParticipantInstructions.trim() || undefined,
+      };
+
+      if (zoomConfigMode === 'AUTO_CREATE') {
+        return {
+          action: 'CREATE' as const,
+          durationMinutes: Number(durationMinutes) || 60,
+          startTimeIso:
+            webinarDate && webinarStartTime
+              ? `${webinarDate}T${webinarStartTime}:00+05:30`
+              : effectiveStartsAt
+                ? `${effectiveStartsAt}${effectiveStartsAt.length === 16 ? ':00+05:30' : ''}`
+                : undefined,
+          replaceExisting: Boolean(existingMeetingId && confirmReplaceLive),
+          confirmReplaceLive: confirmReplaceLive || undefined,
+          ...meta,
+        };
+      }
+
+      if (zoomConfigMode === 'LINK_EXISTING') {
+        const cleanedDigits = sanitizeZoomMeetingDigits(zoomMeetingNumber);
+        if (cleanedDigits || webinarJoinUrl.trim()) {
+          return {
+            action: 'LINK_EXISTING' as const,
+            meetingNumber: cleanedDigits ?? undefined,
+            meetingPassword: zoomMeetingPassword.trim() || undefined,
+            joinUrl: webinarJoinUrl.trim() || undefined,
+            confirmReplaceLive: confirmReplaceLive || undefined,
+            ...meta,
+          };
+        }
+      }
+
+      return undefined;
+    })();
 
     setSaving(true);
     try {
@@ -396,29 +541,29 @@ export function EventFormModal({
           assignedQuizMasterIds: eventType === 'QUIZ' ? assignedQuizMasterIds : [],
           quizCoordinatorIds: eventType === 'QUIZ' ? quizCoordinatorIds : [],
           coordinatorDirectory: buildCoordinatorDirectory(),
-          ...(eventType === 'WEBINAR'
+          ...(isStreamEligible
             ? {
                 webinarConfig: {
-                  platform: webinarPlatform,
+                  platform: zoomRemoveRequested ? 'NONE' : webinarPlatform,
                   date: webinarDate,
                   startTime: webinarStartTime,
                   endTime: webinarEndTime,
                   hostIds: webinarHostIds,
                   speakerIds: webinarSpeakerIds,
                   coordinatorIds: webinarCoordinatorIds,
+                  zoomMandatory: webinarPlatform === 'ZOOM' && !zoomRemoveRequested ? zoomMandatory : false,
+                  zoomConfigMode:
+                    webinarPlatform === 'ZOOM' && !zoomRemoveRequested
+                      ? zoomConfigMode
+                      : 'CONFIGURE_LATER',
+                  zoomHostDisplayName: zoomHostDisplayName.trim(),
+                  zoomParticipantInstructions: zoomParticipantInstructions.trim(),
                 },
-                webinarJoinUrl: webinarJoinUrl.trim() || undefined,
-                zoomSetup:
-                  webinarPlatform === 'ZOOM' && (zoomAutoCreate || zoomMeetingNumber.trim())
-                    ? zoomAutoCreate
-                      ? { action: 'CREATE' as const }
-                      : {
-                          action: 'LINK_EXISTING' as const,
-                          meetingNumber: zoomMeetingNumber.trim(),
-                          meetingPassword: zoomMeetingPassword.trim() || undefined,
-                          joinUrl: webinarJoinUrl.trim() || undefined,
-                        }
+                webinarJoinUrl:
+                  !zoomRemoveRequested && webinarJoinUrl.trim()
+                    ? webinarJoinUrl.trim()
                     : undefined,
+                zoomSetup,
               }
             : {}),
           ...(eventType === 'OFFLINE'
@@ -753,37 +898,57 @@ export function EventFormModal({
             </section>
           )}
 
-          {eventType === 'WEBINAR' && (
+          {(eventType === 'QUIZ' || eventType === 'WEBINAR') && (
             <section className="rounded-sm border border-sky-600/30 bg-sky-50/70 dark:bg-sky-950/20 p-3 sm:p-4 space-y-3 sm:space-y-4">
-              <div className="flex items-center justify-between gap-2">
-                <h3 className="text-sm sm:text-base font-semibold text-[#111B20] dark:text-[#E8E8DE]">
-                  Webinar Configuration
-                </h3>
-                <span className="inline-flex items-center gap-1 text-[11px] font-medium text-sky-800 dark:text-sky-300">
-                  <Lock className="h-3 w-3" aria-hidden="true" />
-                  Joining link is protected
-                </span>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-sm sm:text-base font-semibold text-[#111B20] dark:text-[#E8E8DE]">
+                    Live Streaming / Zoom Configuration
+                  </h3>
+                  <p className="text-[11px] text-[#3E4D54] dark:text-[#A6B1B6]">
+                    {eventType === 'QUIZ'
+                      ? 'Optional live Zoom/video broadcast displayed above the quiz screen.'
+                      : 'Configure live streaming and protected participant access for this webinar.'}
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  {existingMeetingId && !zoomRemoveRequested ? (
+                    <span className="inline-flex items-center gap-1 rounded-sm border border-[#0F766E]/35 bg-[#0F766E]/10 px-2 py-0.5 font-mono text-[11px] font-semibold text-[#0F766E] dark:text-[#66D6CB]">
+                      {isExistingZoomLive ? 'LIVE' : 'CONFIGURED'} · {existingMeetingId}
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[#5A6870] dark:text-[#93A0A6]">
+                      <Lock className="h-3 w-3" aria-hidden="true" />
+                      {zoomRemoveRequested ? 'Will remove on save' : 'Zoom not configured'}
+                    </span>
+                  )}
+                </div>
               </div>
 
               <div className="grid grid-cols-1 gap-3 sm:gap-4 sm:grid-cols-3">
                 <div>
                   <label htmlFor="ev-web-platform" className={labelClass}>
-                    Webinar Platform
+                    Live streaming platform
                   </label>
                   <select
                     id="ev-web-platform"
                     value={webinarPlatform}
-                    onChange={(e) => setWebinarPlatform(e.target.value as WebinarPlatform)}
+                    onChange={(e) => {
+                      const next = e.target.value as WebinarPlatform;
+                      setWebinarPlatform(next);
+                      setZoomRemoveRequested(false);
+                    }}
                     className={inputClass}
                   >
                     <option value="ZOOM">Zoom</option>
                     <option value="YOUTUBE_LIVE">YouTube Live</option>
-                    <option value="OTHER">Other Platform</option>
+                    <option value="OTHER">Other platform</option>
+                    <option value="NONE">No live streaming</option>
                   </select>
                 </div>
                 <div>
                   <label htmlFor="ev-web-date" className={labelClass}>
-                    Webinar Date
+                    {eventType === 'QUIZ' ? 'Meeting Date (optional)' : 'Webinar Date'}
                   </label>
                   <input
                     id="ev-web-date"
@@ -821,43 +986,89 @@ export function EventFormModal({
                 </div>
               </div>
 
-              <div>
-                <label htmlFor="ev-web-url" className={labelClass}>
-                  Meeting / Webinar Joining URL (HTTPS — visible only to confirmed participants)
-                </label>
-                <input
-                  id="ev-web-url"
-                  type="url"
-                  value={webinarJoinUrl}
-                  onChange={(e) => setWebinarJoinUrl(e.target.value)}
-                  placeholder={
-                    initialQuiz?.webinarConfig?.hasProtectedJoinUrl
-                      ? 'Leave blank to keep existing protected link, or paste a new HTTPS URL'
-                      : 'https://zoom.us/j/... or https://youtube.com/live/...'
-                  }
-                  className={`${inputClass} font-mono text-xs`}
-                />
-                {webinarPlatform === 'ZOOM' && (
-                  <div className="mt-3 rounded-sm border border-[#0F766E]/25 bg-[#F4F5EF] dark:bg-[#111B20] p-3 space-y-2.5">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <p className="text-xs font-semibold text-[#111B20] dark:text-[#E8E8DE]">
-                        Zoom Meeting SDK Integration (reuses server credentials)
-                      </p>
-                      <label className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[#3E4D54] dark:text-[#A6B1B6] cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={zoomAutoCreate}
-                          onChange={(e) => setZoomAutoCreate(e.target.checked)}
-                          className="h-3.5 w-3.5 accent-[#0F766E]"
-                        />
-                        Auto-create meeting via Server-to-Server OAuth on save
-                      </label>
+              {webinarPlatform === 'ZOOM' && !zoomRemoveRequested && (
+                <div className="rounded-sm border border-[#0F766E]/30 bg-[#F4F5EF] dark:bg-[#111B20] p-3 sm:p-4 space-y-3.5">
+                  <div>
+                    <p className={labelClass}>Zoom meeting configuration</p>
+                    <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-3">
+                      {(
+                        [
+                          {
+                            id: 'LINK_EXISTING' as const,
+                            label: 'Enter existing Zoom link',
+                            hint: 'Paste a zoom.us URL; ID extracts automatically.',
+                          },
+                          {
+                            id: 'AUTO_CREATE' as const,
+                            label: 'Auto-create via portal',
+                            hint: 'Uses Server-to-Server OAuth on the backend.',
+                          },
+                          {
+                            id: 'CONFIGURE_LATER' as const,
+                            label: 'Configure later',
+                            hint: 'Publish now; registrations stay open.',
+                          },
+                        ] as const
+                      ).map((opt) => {
+                        const active = zoomConfigMode === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => setZoomConfigMode(opt.id)}
+                            className={`rounded-sm border px-3 py-2 text-left transition-colors ${
+                              active
+                                ? 'border-[#0F766E] dark:border-[#66D6CB] bg-[#0F766E]/10 dark:bg-[#66D6CB]/15 text-[#111B20] dark:text-[#E8E8DE]'
+                                : 'border-[#111B20]/15 dark:border-[#75838A]/35 bg-white dark:bg-[#172329] text-[#3E4D54] dark:text-[#A6B1B6]'
+                            }`}
+                          >
+                            <span className="block text-xs font-semibold">{opt.label}</span>
+                            <span className="mt-0.5 block text-[11px] leading-snug opacity-85">
+                              {opt.hint}
+                            </span>
+                          </button>
+                        );
+                      })}
                     </div>
-                    {!zoomAutoCreate && (
-                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  </div>
+
+                  {zoomConfigMode === 'LINK_EXISTING' && (
+                    <div className="space-y-3">
+                      <div>
+                        <label htmlFor="ev-web-url" className={labelClass}>
+                          Zoom meeting URL (HTTPS — private, stored securely on server)
+                        </label>
+                        <input
+                          id="ev-web-url"
+                          type="url"
+                          value={webinarJoinUrl}
+                          onChange={(e) => handleZoomUrlChange(e.target.value)}
+                          placeholder={
+                            initialQuiz?.webinarConfig?.hasProtectedJoinUrl
+                              ? 'Leave blank to keep existing protected link, or paste a new https://zoom.us/j/... URL'
+                              : 'https://zoom.us/j/81234567890?pwd=...'
+                          }
+                          className={`${inputClass} font-mono text-xs`}
+                        />
+                        {parsedZoomLink && !parsedZoomLink.isValid && (
+                          <p className="mt-1 text-[11px] font-medium text-rose-700 dark:text-rose-300">
+                            {parsedZoomLink.error}
+                          </p>
+                        )}
+                        {parsedZoomLink?.isValid && (
+                          <p className="mt-1 text-[11px] text-[#0F766E] dark:text-[#66D6CB]">
+                            Extracted Meeting ID: <strong className="font-mono">{parsedZoomLink.meetingNumber}</strong>
+                            {parsedZoomLink.passcode
+                              ? ' · Passcode extracted safely (you can override below).'
+                              : ' · No passcode found in link (optional — add below if required by Zoom).'}
+                          </p>
+                        )}
+                      </div>
+
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                         <div>
                           <label htmlFor="ev-zoom-mn" className={labelClass}>
-                            Zoom Meeting Number (9–12 digits, optional)
+                            Meeting ID (9–12 digits — editable)
                           </label>
                           <input
                             id="ev-zoom-mn"
@@ -871,7 +1082,7 @@ export function EventFormModal({
                         </div>
                         <div>
                           <label htmlFor="ev-zoom-pw" className={labelClass}>
-                            Meeting Passcode (stored Worker-only, never exposed)
+                            Meeting passcode (optional, stored Worker-only)
                           </label>
                           <input
                             id="ev-zoom-pw"
@@ -879,69 +1090,244 @@ export function EventFormModal({
                             autoComplete="new-password"
                             value={zoomMeetingPassword}
                             onChange={(e) => setZoomMeetingPassword(e.target.value)}
-                            placeholder="Leave blank to keep existing passcode"
+                            placeholder="Leave blank to keep existing or if none"
                             className={`${inputClass} font-mono text-xs`}
                           />
                         </div>
                       </div>
-                    )}
-                  </div>
-                )}
-                {webinarPlatform === 'YOUTUBE_LIVE' && (
-                  <p className="mt-1 text-[11px] text-amber-800 dark:text-amber-300">
-                    Note: YouTube Live does not supply automated per-participant attendance logs. Use
-                    manual attendance marking or verified CSV import after the session.
-                  </p>
-                )}
-              </div>
+                    </div>
+                  )}
 
-              <div className="grid grid-cols-1 gap-3 md:grid-cols-3 sm:gap-4">
-                <UserSearchMultiSelect
-                  id="ev-webinar-hosts"
-                  label="Webinar Host(s)"
-                  placeholder="Search hosts..."
-                  candidates={levelCandidates}
-                  allKnownUsers={allKnownUsers}
-                  selectedIds={webinarHostIds}
-                  defaultNewUserRole="PARTICIPANT"
-                  defaultState={competitionScope === 'STATE_LEVEL' ? stateScope : ''}
-                  defaultCollege={competitionScope === 'INTERCOLLEGE' ? collegeScope : ''}
-                  defaultDesignation="Webinar Host"
-                  currentUser={currentUser}
-                  onToggle={(id) => toggleId(setWebinarHostIds, id)}
-                  onUserCreated={handleCreatedUser}
-                />
-                <UserSearchMultiSelect
-                  id="ev-webinar-speakers"
-                  label="Speaker(s)"
-                  placeholder="Search speakers..."
-                  candidates={levelCandidates}
-                  allKnownUsers={allKnownUsers}
-                  selectedIds={webinarSpeakerIds}
-                  defaultNewUserRole="PARTICIPANT"
-                  defaultState={competitionScope === 'STATE_LEVEL' ? stateScope : ''}
-                  defaultCollege={competitionScope === 'INTERCOLLEGE' ? collegeScope : ''}
-                  defaultDesignation="Speaker"
-                  currentUser={currentUser}
-                  onToggle={(id) => toggleId(setWebinarSpeakerIds, id)}
-                  onUserCreated={handleCreatedUser}
-                />
-                <UserSearchMultiSelect
-                  id="ev-webinar-coordinators"
-                  label="Webinar Coordinator(s)"
-                  placeholder="Search coordinators..."
-                  candidates={levelCandidates}
-                  allKnownUsers={allKnownUsers}
-                  selectedIds={webinarCoordinatorIds}
-                  defaultNewUserRole="PARTICIPANT"
-                  defaultState={competitionScope === 'STATE_LEVEL' ? stateScope : ''}
-                  defaultCollege={competitionScope === 'INTERCOLLEGE' ? collegeScope : ''}
-                  defaultDesignation="Webinar Coordinator"
-                  currentUser={currentUser}
-                  onToggle={(id) => toggleId(setWebinarCoordinatorIds, id)}
-                  onUserCreated={handleCreatedUser}
-                />
-              </div>
+                  {zoomConfigMode === 'AUTO_CREATE' && (
+                    <p className="rounded-sm border border-[#0F766E]/25 bg-white dark:bg-[#172329] px-3 py-2 text-[11px] leading-relaxed text-[#3E4D54] dark:text-[#A6B1B6]">
+                      A Zoom meeting will be automatically created on the server using the
+                      configured Server-to-Server OAuth integration when you save this event. No
+                      credentials are exposed to browsers.
+                    </p>
+                  )}
+
+                  {zoomConfigMode === 'CONFIGURE_LATER' && (
+                    <p className="rounded-sm border border-amber-500/30 bg-amber-50/70 dark:bg-amber-950/25 px-3 py-2 text-[11px] leading-relaxed text-amber-900 dark:text-amber-200">
+                      This event will publish and accept registrations with status{' '}
+                      <strong>Zoom not configured</strong>. You can link or auto-create a meeting
+                      anytime later without affecting registrations or questions.
+                    </p>
+                  )}
+
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div>
+                      <label htmlFor="ev-zoom-host-name" className={labelClass}>
+                        Host / display name (optional)
+                      </label>
+                      <input
+                        id="ev-zoom-host-name"
+                        type="text"
+                        value={zoomHostDisplayName}
+                        onChange={(e) => setZoomHostDisplayName(e.target.value)}
+                        placeholder="e.g. IMA MSN Quiz Master"
+                        className={inputClass}
+                      />
+                    </div>
+                    <div>
+                      <p className={labelClass}>Zoom requirement for live session</p>
+                      <div className="mt-1.5 flex items-center gap-4 min-h-[38px]">
+                        <label className="inline-flex items-center gap-1.5 text-xs font-medium text-[#111B20] dark:text-[#E8E8DE] cursor-pointer">
+                          <input
+                            type="radio"
+                            name="zoom-mandatory"
+                            checked={!zoomMandatory}
+                            onChange={() => setZoomMandatory(false)}
+                            className="accent-[#0F766E]"
+                          />
+                          Optional (default)
+                        </label>
+                        <label className="inline-flex items-center gap-1.5 text-xs font-medium text-[#111B20] dark:text-[#E8E8DE] cursor-pointer">
+                          <input
+                            type="radio"
+                            name="zoom-mandatory"
+                            checked={zoomMandatory}
+                            onChange={() => setZoomMandatory(true)}
+                            className="accent-[#0F766E]"
+                          />
+                          Mandatory
+                        </label>
+                      </div>
+                    </div>
+                  </div>
+
+                  {zoomMandatory && zoomConfigMode === 'CONFIGURE_LATER' && !existingMeetingId && (
+                    <div
+                      role="alert"
+                      className="flex items-start gap-2 rounded-sm border border-amber-500/45 bg-amber-50 dark:bg-amber-950/35 px-3 py-2 text-[11px] text-amber-900 dark:text-amber-200"
+                    >
+                      <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      <span>
+                        Mandatory Zoom is enabled without a configured meeting. Starting the live
+                        session will be blocked until a valid Zoom meeting is added (registration
+                        remains open).
+                      </span>
+                    </div>
+                  )}
+
+                  <div>
+                    <label htmlFor="ev-zoom-inst" className={labelClass}>
+                      Additional Zoom instructions for participants (optional)
+                    </label>
+                    <textarea
+                      id="ev-zoom-inst"
+                      rows={2}
+                      value={zoomParticipantInstructions}
+                      onChange={(e) => setZoomParticipantInstructions(e.target.value)}
+                      placeholder="e.g. Keep microphones muted during questions; use headphones for clear audio."
+                      className={textareaClass}
+                    />
+                  </div>
+
+                  {existingMeetingId && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#111B20]/10 dark:border-[#75838A]/25 pt-2.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setZoomRemoveRequested(true);
+                          setZoomMeetingNumber('');
+                          setWebinarJoinUrl('');
+                          setZoomMeetingPassword('');
+                        }}
+                        className="inline-flex items-center gap-1.5 rounded-sm border border-rose-500/40 bg-rose-50 dark:bg-rose-950/30 px-2.5 py-1.5 text-[11px] font-semibold text-rose-800 dark:text-rose-200 hover:bg-rose-100"
+                      >
+                        <Trash2 className="h-3 w-3" aria-hidden="true" />
+                        Remove Zoom configuration
+                      </button>
+                      <span className="text-[11px] text-[#5A6870] dark:text-[#93A0A6]">
+                        Preserves all registrations, questions, results &amp; attendance.
+                      </span>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {(zoomRemoveRequested ||
+                (isExistingZoomLive &&
+                  existingMeetingId &&
+                  webinarPlatform === 'ZOOM' &&
+                  (zoomConfigMode === 'AUTO_CREATE' ||
+                    (zoomConfigMode === 'LINK_EXISTING' &&
+                      sanitizeZoomMeetingDigits(zoomMeetingNumber) &&
+                      sanitizeZoomMeetingDigits(zoomMeetingNumber) !== existingMeetingId)))) && (
+                <div className="rounded-sm border border-rose-500/45 bg-rose-50 dark:bg-rose-950/30 px-3 py-2.5 space-y-2 text-xs text-rose-900 dark:text-rose-200">
+                  <p className="font-semibold">
+                    {zoomRemoveRequested
+                      ? 'Zoom meeting configuration will be removed when you save this event.'
+                      : 'You are replacing an active Zoom meeting.'}
+                  </p>
+                  {isExistingZoomLive && (
+                    <label className="inline-flex items-center gap-2 cursor-pointer text-[11px]">
+                      <input
+                        type="checkbox"
+                        checked={confirmReplaceLive}
+                        onChange={(e) => setConfirmReplaceLive(e.target.checked)}
+                        className="h-3.5 w-3.5 accent-rose-700"
+                      />
+                      I understand this Zoom meeting is currently live/starting and confirm this change.
+                    </label>
+                  )}
+                  {zoomRemoveRequested && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setZoomRemoveRequested(false);
+                        setZoomMeetingNumber(existingMeetingId);
+                      }}
+                      className="block text-[11px] font-semibold underline"
+                    >
+                      Undo removal
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {(webinarPlatform === 'YOUTUBE_LIVE' || webinarPlatform === 'OTHER') && (
+                <div>
+                  <label htmlFor="ev-web-url" className={labelClass}>
+                    Streaming URL (HTTPS — visible only to confirmed participants)
+                  </label>
+                  <input
+                    id="ev-web-url"
+                    type="url"
+                    value={webinarJoinUrl}
+                    onChange={(e) => setWebinarJoinUrl(e.target.value)}
+                    placeholder={
+                      initialQuiz?.webinarConfig?.hasProtectedJoinUrl
+                        ? 'Leave blank to keep existing protected link, or paste a new HTTPS URL'
+                        : 'https://youtube.com/live/...'
+                    }
+                    className={`${inputClass} font-mono text-xs`}
+                  />
+                  {webinarPlatform === 'YOUTUBE_LIVE' && (
+                    <p className="mt-1 text-[11px] text-amber-800 dark:text-amber-300">
+                      Note: YouTube Live does not supply automated per-participant attendance logs.
+                      Use manual attendance marking or verified CSV import after the session.
+                    </p>
+                  )}
+                </div>
+              )}
+
+              {webinarPlatform === 'NONE' && (
+                <p className="text-[11px] text-[#5A6870] dark:text-[#93A0A6]">
+                  No live video stream attached. This {eventType === 'QUIZ' ? 'quiz' : 'event'} runs
+                  entirely inside the IMA MSN portal.
+                </p>
+              )}
+
+              {eventType === 'WEBINAR' && (
+                <div className="grid grid-cols-1 gap-3 md:grid-cols-3 sm:gap-4">
+                  <UserSearchMultiSelect
+                    id="ev-webinar-hosts"
+                    label="Webinar Host(s)"
+                    placeholder="Search hosts..."
+                    candidates={levelCandidates}
+                    allKnownUsers={allKnownUsers}
+                    selectedIds={webinarHostIds}
+                    defaultNewUserRole="PARTICIPANT"
+                    defaultState={competitionScope === 'STATE_LEVEL' ? stateScope : ''}
+                    defaultCollege={competitionScope === 'INTERCOLLEGE' ? collegeScope : ''}
+                    defaultDesignation="Webinar Host"
+                    currentUser={currentUser}
+                    onToggle={(id) => toggleId(setWebinarHostIds, id)}
+                    onUserCreated={handleCreatedUser}
+                  />
+                  <UserSearchMultiSelect
+                    id="ev-webinar-speakers"
+                    label="Speaker(s)"
+                    placeholder="Search speakers..."
+                    candidates={levelCandidates}
+                    allKnownUsers={allKnownUsers}
+                    selectedIds={webinarSpeakerIds}
+                    defaultNewUserRole="PARTICIPANT"
+                    defaultState={competitionScope === 'STATE_LEVEL' ? stateScope : ''}
+                    defaultCollege={competitionScope === 'INTERCOLLEGE' ? collegeScope : ''}
+                    defaultDesignation="Speaker"
+                    currentUser={currentUser}
+                    onToggle={(id) => toggleId(setWebinarSpeakerIds, id)}
+                    onUserCreated={handleCreatedUser}
+                  />
+                  <UserSearchMultiSelect
+                    id="ev-webinar-coordinators"
+                    label="Webinar Coordinator(s)"
+                    placeholder="Search coordinators..."
+                    candidates={levelCandidates}
+                    allKnownUsers={allKnownUsers}
+                    selectedIds={webinarCoordinatorIds}
+                    defaultNewUserRole="PARTICIPANT"
+                    defaultState={competitionScope === 'STATE_LEVEL' ? stateScope : ''}
+                    defaultCollege={competitionScope === 'INTERCOLLEGE' ? collegeScope : ''}
+                    defaultDesignation="Webinar Coordinator"
+                    currentUser={currentUser}
+                    onToggle={(id) => toggleId(setWebinarCoordinatorIds, id)}
+                    onUserCreated={handleCreatedUser}
+                  />
+                </div>
+              )}
             </section>
           )}
 

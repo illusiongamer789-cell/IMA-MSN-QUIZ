@@ -961,42 +961,54 @@ export async function createQuizEvent(
   const coordinatorDirectory = sanitizeCoordinatorDirectory(body.coordinatorDirectory);
 
   const webinarConfig: WebinarConfig | undefined =
-    eventType === 'WEBINAR' && body.webinarConfig && typeof body.webinarConfig === 'object'
-      ? {
-          platform:
-            (body.webinarConfig as Record<string, unknown>).platform === 'YOUTUBE_LIVE' ||
-            (body.webinarConfig as Record<string, unknown>).platform === 'OTHER'
-              ? ((body.webinarConfig as Record<string, unknown>).platform as WebinarConfig['platform'])
-              : 'ZOOM',
-          date:
-            typeof (body.webinarConfig as Record<string, unknown>).date === 'string'
-              ? ((body.webinarConfig as Record<string, unknown>).date as string).trim()
-              : '',
-          startTime:
-            typeof (body.webinarConfig as Record<string, unknown>).startTime === 'string'
-              ? ((body.webinarConfig as Record<string, unknown>).startTime as string).trim()
-              : '',
-          endTime:
-            typeof (body.webinarConfig as Record<string, unknown>).endTime === 'string'
-              ? ((body.webinarConfig as Record<string, unknown>).endTime as string).trim()
-              : '',
-          hostIds: Array.isArray((body.webinarConfig as Record<string, unknown>).hostIds)
-            ? ((body.webinarConfig as Record<string, unknown>).hostIds as unknown[]).filter(
-                (v): v is string => typeof v === 'string' && v.trim().length > 0
-              )
-            : [],
-          speakerIds: Array.isArray((body.webinarConfig as Record<string, unknown>).speakerIds)
-            ? ((body.webinarConfig as Record<string, unknown>).speakerIds as unknown[]).filter(
-                (v): v is string => typeof v === 'string' && v.trim().length > 0
-              )
-            : [],
-          coordinatorIds: Array.isArray((body.webinarConfig as Record<string, unknown>).coordinatorIds)
-            ? ((body.webinarConfig as Record<string, unknown>).coordinatorIds as unknown[]).filter(
-                (v): v is string => typeof v === 'string' && v.trim().length > 0
-              )
-            : [],
-          hasProtectedJoinUrl: false,
-        }
+    (eventType === 'WEBINAR' || eventType === 'QUIZ') &&
+    body.webinarConfig &&
+    typeof body.webinarConfig === 'object'
+      ? (() => {
+          const rawWc = body.webinarConfig as Record<string, unknown>;
+          const platform: WebinarConfig['platform'] =
+            rawWc.platform === 'YOUTUBE_LIVE' ||
+            rawWc.platform === 'OTHER' ||
+            rawWc.platform === 'NONE' ||
+            rawWc.platform === 'ZOOM'
+              ? rawWc.platform
+              : 'NONE';
+          const zoomConfigMode =
+            rawWc.zoomConfigMode === 'LINK_EXISTING' ||
+            rawWc.zoomConfigMode === 'AUTO_CREATE' ||
+            rawWc.zoomConfigMode === 'CONFIGURE_LATER'
+              ? rawWc.zoomConfigMode
+              : undefined;
+          return {
+            platform,
+            date: typeof rawWc.date === 'string' ? rawWc.date.trim() : '',
+            startTime: typeof rawWc.startTime === 'string' ? rawWc.startTime.trim() : '',
+            endTime: typeof rawWc.endTime === 'string' ? rawWc.endTime.trim() : '',
+            hostIds: Array.isArray(rawWc.hostIds)
+              ? rawWc.hostIds.filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
+              : [],
+            speakerIds: Array.isArray(rawWc.speakerIds)
+              ? rawWc.speakerIds.filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
+              : [],
+            coordinatorIds: Array.isArray(rawWc.coordinatorIds)
+              ? rawWc.coordinatorIds.filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
+              : [],
+            hasProtectedJoinUrl: false,
+            ...(typeof rawWc.zoomMandatory === 'boolean' ? { zoomMandatory: rawWc.zoomMandatory } : {}),
+            ...(zoomConfigMode ? { zoomConfigMode } : {}),
+            ...(typeof rawWc.zoomHostDisplayName === 'string' && rawWc.zoomHostDisplayName.trim()
+              ? { zoomHostDisplayName: rawWc.zoomHostDisplayName.trim().slice(0, 120) }
+              : {}),
+            ...(typeof rawWc.zoomParticipantInstructions === 'string' &&
+            rawWc.zoomParticipantInstructions.trim()
+              ? {
+                  zoomParticipantInstructions: rawWc.zoomParticipantInstructions
+                    .trim()
+                    .slice(0, 600),
+                }
+              : {}),
+          };
+        })()
       : undefined;
 
   const offlineConfig: OfflineEventConfig | undefined =
@@ -1247,43 +1259,79 @@ export async function updateQuizEvent(
     : quiz.coordinatorDirectory ?? [];
 
   const nextWebinarConfig: WebinarConfig | undefined =
-    nextEventType === 'WEBINAR' && body.webinarConfig && typeof body.webinarConfig === 'object'
-      ? {
-          platform:
-            (body.webinarConfig as Record<string, unknown>).platform === 'YOUTUBE_LIVE' ||
-            (body.webinarConfig as Record<string, unknown>).platform === 'OTHER' ||
-            (body.webinarConfig as Record<string, unknown>).platform === 'ZOOM'
-              ? ((body.webinarConfig as Record<string, unknown>).platform as WebinarConfig['platform'])
-              : quiz.webinarConfig?.platform ?? 'ZOOM',
-          date:
-            typeof (body.webinarConfig as Record<string, unknown>).date === 'string'
-              ? ((body.webinarConfig as Record<string, unknown>).date as string).trim()
-              : quiz.webinarConfig?.date ?? '',
-          startTime:
-            typeof (body.webinarConfig as Record<string, unknown>).startTime === 'string'
-              ? ((body.webinarConfig as Record<string, unknown>).startTime as string).trim()
-              : quiz.webinarConfig?.startTime ?? '',
-          endTime:
-            typeof (body.webinarConfig as Record<string, unknown>).endTime === 'string'
-              ? ((body.webinarConfig as Record<string, unknown>).endTime as string).trim()
-              : quiz.webinarConfig?.endTime ?? '',
-          hostIds: Array.isArray((body.webinarConfig as Record<string, unknown>).hostIds)
-            ? ((body.webinarConfig as Record<string, unknown>).hostIds as unknown[]).filter(
-                (v): v is string => typeof v === 'string' && v.trim().length > 0
-              )
-            : quiz.webinarConfig?.hostIds ?? [],
-          speakerIds: Array.isArray((body.webinarConfig as Record<string, unknown>).speakerIds)
-            ? ((body.webinarConfig as Record<string, unknown>).speakerIds as unknown[]).filter(
-                (v): v is string => typeof v === 'string' && v.trim().length > 0
-              )
-            : quiz.webinarConfig?.speakerIds ?? [],
-          coordinatorIds: Array.isArray((body.webinarConfig as Record<string, unknown>).coordinatorIds)
-            ? ((body.webinarConfig as Record<string, unknown>).coordinatorIds as unknown[]).filter(
-                (v): v is string => typeof v === 'string' && v.trim().length > 0
-              )
-            : quiz.webinarConfig?.coordinatorIds ?? [],
-          hasProtectedJoinUrl: quiz.webinarConfig?.hasProtectedJoinUrl ?? false,
-        }
+    (nextEventType === 'WEBINAR' || nextEventType === 'QUIZ') &&
+    body.webinarConfig &&
+    typeof body.webinarConfig === 'object'
+      ? (() => {
+          const rawWc = body.webinarConfig as Record<string, unknown>;
+          const platform: WebinarConfig['platform'] =
+            rawWc.platform === 'YOUTUBE_LIVE' ||
+            rawWc.platform === 'OTHER' ||
+            rawWc.platform === 'NONE' ||
+            rawWc.platform === 'ZOOM'
+              ? rawWc.platform
+              : quiz.webinarConfig?.platform ?? 'NONE';
+          const zoomConfigMode =
+            rawWc.zoomConfigMode === 'LINK_EXISTING' ||
+            rawWc.zoomConfigMode === 'AUTO_CREATE' ||
+            rawWc.zoomConfigMode === 'CONFIGURE_LATER'
+              ? rawWc.zoomConfigMode
+              : quiz.webinarConfig?.zoomConfigMode;
+          const baseWc: WebinarConfig = {
+            ...(quiz.webinarConfig ?? {}),
+            platform,
+            date: typeof rawWc.date === 'string' ? rawWc.date.trim() : quiz.webinarConfig?.date ?? '',
+            startTime:
+              typeof rawWc.startTime === 'string'
+                ? rawWc.startTime.trim()
+                : quiz.webinarConfig?.startTime ?? '',
+            endTime:
+              typeof rawWc.endTime === 'string'
+                ? rawWc.endTime.trim()
+                : quiz.webinarConfig?.endTime ?? '',
+            hostIds: Array.isArray(rawWc.hostIds)
+              ? rawWc.hostIds.filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
+              : quiz.webinarConfig?.hostIds ?? [],
+            speakerIds: Array.isArray(rawWc.speakerIds)
+              ? rawWc.speakerIds.filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
+              : quiz.webinarConfig?.speakerIds ?? [],
+            coordinatorIds: Array.isArray(rawWc.coordinatorIds)
+              ? rawWc.coordinatorIds.filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
+              : quiz.webinarConfig?.coordinatorIds ?? [],
+            hasProtectedJoinUrl: quiz.webinarConfig?.hasProtectedJoinUrl ?? false,
+            ...(typeof rawWc.zoomMandatory === 'boolean'
+              ? { zoomMandatory: rawWc.zoomMandatory }
+              : quiz.webinarConfig?.zoomMandatory !== undefined
+                ? { zoomMandatory: quiz.webinarConfig.zoomMandatory }
+                : {}),
+            ...(zoomConfigMode ? { zoomConfigMode } : {}),
+            ...(typeof rawWc.zoomHostDisplayName === 'string'
+              ? { zoomHostDisplayName: rawWc.zoomHostDisplayName.trim().slice(0, 120) }
+              : quiz.webinarConfig?.zoomHostDisplayName
+                ? { zoomHostDisplayName: quiz.webinarConfig.zoomHostDisplayName }
+                : {}),
+            ...(typeof rawWc.zoomParticipantInstructions === 'string'
+              ? { zoomParticipantInstructions: rawWc.zoomParticipantInstructions.trim().slice(0, 600) }
+              : quiz.webinarConfig?.zoomParticipantInstructions
+                ? { zoomParticipantInstructions: quiz.webinarConfig.zoomParticipantInstructions }
+                : {}),
+          };
+          if (platform !== 'ZOOM') {
+            baseWc.sdkEnabled = false;
+            baseWc.zoomMeetingStatus = 'NOT_CONFIGURED';
+            baseWc.zoomMandatory = false;
+            delete baseWc.externalMeetingId;
+            delete baseWc.externalProvider;
+            delete baseWc.zoomConfigMode;
+            delete baseWc.zoomStartedAt;
+            delete baseWc.zoomEndedAt;
+            delete baseWc.zoomStartedBy;
+            if (platform === 'NONE') {
+              baseWc.hasProtectedJoinUrl = false;
+            }
+          }
+          return baseWc;
+        })()
       : quiz.webinarConfig;
 
   const nextOfflineConfig: OfflineEventConfig | undefined =

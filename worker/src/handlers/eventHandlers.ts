@@ -317,8 +317,11 @@ export async function handleSaveWebinarJoinLink(params: {
   const event = await getQuizOrThrow(store, eventId);
   assertEventCoordinatorOrAdminAccess(event, actor);
 
-  if (getEffectiveEventType(event) !== 'WEBINAR') {
-    throw new WorkerHttpError('Protected joining links are only supported for Webinar events.', 400);
+  if (getEffectiveEventType(event) === 'OFFLINE') {
+    throw new WorkerHttpError(
+      'Protected live streaming links are only supported for Quiz and Webinar events.',
+      400
+    );
   }
 
   const joinUrl = assertSafeWebinarUrl(body.joinUrl);
@@ -368,8 +371,11 @@ export async function handleGetWebinarJoinLink(params: {
   const { store, actor, eventId } = params;
   const event = await getQuizOrThrow(store, eventId);
 
-  if (getEffectiveEventType(event) !== 'WEBINAR') {
-    throw new WorkerHttpError('Joining links are only available for Webinar events.', 400);
+  if (getEffectiveEventType(event) === 'OFFLINE') {
+    throw new WorkerHttpError(
+      'Live streaming links are only available for Quiz and Webinar events.',
+      400
+    );
   }
 
   const isSpeaker =

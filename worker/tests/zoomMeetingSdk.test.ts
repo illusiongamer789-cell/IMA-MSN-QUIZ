@@ -888,3 +888,513 @@ test('Zoom meeting UPDATE, event_private preservation on join-link update, and i
   assert.equal(leaveDup.status, 200);
   assert.equal(((await leaveDup.json()) as { totalDurationSeconds: number }).totalDurationSeconds, 720);
 });
+
+test('Master Task: QUIZ Zoom URL linking, live replace/remove guard, mandatory start blocking, and QUIZ attendance tracking', async () => {
+  resetZoomTokenCacheForTests();
+  resetZoomRateLimitsForTests();
+  const nowSec = 1_756_000_000;
+  const nowMs = nowSec * 1000;
+  const { store, ev1 } = seedZoomFixture(nowMs);
+  const rsa = await createEphemeralRsaKeys();
+  const adminToken = await mintFirebaseToken(rsa.privateKey, 'admin_1', 'admin@imamsn.org', nowSec);
+  const qmToken = await mintFirebaseToken(rsa.privateKey, 'qm_assigned', 'qm@imamsn.org', nowSec);
+  const partToken = await mintFirebaseToken(rsa.privateKey, 'part_1', 'p1@imamsn.org', nowSec);
+  const unregToken = await mintFirebaseToken(rsa.privateKey, 'part_unreg', 'u@imamsn.org', nowSec);
+
+  store.seedDoc('users/part_unreg', {
+    id: 'part_unreg',
+    email: 'u@imamsn.org',
+    fullName: 'Unregistered User',
+    role: 'PARTICIPANT',
+    banned: false,
+    createdAt: nowMs,
+    updatedAt: nowMs,
+  });
+
+  const handler = createWorkerFetchHandler({
+    envOverride: FULL_ZOOM_ENV,
+    storeFactory: () => store,
+    resolvePublicKey: rsa.resolvePublicKey,
+    nowFn: () => nowMs,
+  });
+
+  const call = (method: 'GET' | 'POST', path: string, body: Record<string, unknown> | undefined, token: string) =>
+    handler(
+      new Request(`https://api.example.com${path}`, {
+        method,
+        headers: {
+          Origin: ALLOWED_ORIGIN,
+          ...(method === 'POST' ? { 'Content-Type': 'application/json' } : {}),
+          Authorization: `Bearer ${token}`,
+        },
+        ...(method === 'POST' ? { body: JSON.stringify(body ?? {}) } : {}),
+      }),
+      FULL_ZOOM_ENV
+    );
+
+  // 1) Reject malformed/non-Zoom URL on QUIZ event
+  const badUrlRes = await call(
+    'POST',
+    `/api/admin/events/${ev1.id}/zoom/config`,
+    {
+      action: 'LINK_EXISTING',
+      joinUrl: 'https://not-zoom.example.com/j/81234567890',
+    },
+    adminToken
+  );
+  assert.equal(badUrlRes.status, 400);
+
+  // 2) Link valid Zoom URL on QUIZ event — auto-extracts meeting ID and optional pwd
+  const linkQuizRes = await call(
+    'POST',
+    `/api/admin/events/${ev1.id}/zoom/config`,
+    {
+      action: 'LINK_EXISTING',
+      joinUrl: 'https://us02web.zoom.us/j/81234567899?pwd=QuizPass1',
+      zoomMandatory: true,
+      zoomHostDisplayName: 'IMA Quiz Host',
+      zoomParticipantInstructions: 'Keep mic muted.',
+    },
+    adminToken
+  );
+  assert.equal(linkQuizRes.status, 200);
+  const linkQuizJson = (await linkQuizRes.json()) as { meetingNumber: string; hasMeetingPassword: boolean };
+  assert.equal(linkQuizJson.meetingNumber, '81234567899');
+  assert.equal(linkQuizJson.hasMeetingPassword, true);
+
+  // Verify public event doc never stores passcode
+  const publicQuiz = store.rawGet<QuizEvent>(`quizzes/${ev1.id}`);
+  assert.equal(publicQuiz?.webinarConfig?.platform, 'ZOOM');
+  assert.equal(publicQuiz?.webinarConfig?.externalMeetingId, '81234567899');
+  assert.equal(publicQuiz?.webinarConfig?.zoomMandatory, true);
+  assert.equal(publicQuiz?.webinarConfig?.zoomHostDisplayName, 'IMA Quiz Host');
+  assert.equal(JSON.stringify(publicQuiz).includes('QuizPass1'), false);
+
+  // 3) Unauthorized user cannot fetch protected link or attendance
+  assert.equal(
+    (await call('GET', `/api/events/${ev1.id}/join-link`, undefined, unregToken)).status,
+    403
+  );
+
+  // 4) Registered participant logs JOIN & LEAVE attendance on Zoom-enabled QUIZ
+  const qJoin = await call(
+    'POST',
+    `/api/events/${ev1.id}/zoom/attendance`,
+    { action: 'JOIN', sessionId: 'zsdk_quiz_att_1' },
+    partToken
+  );
+  assert.equal(qJoin.status, 200);
+  const qJoinJson = (await qJoin.json()) as { recorded: boolean; joinCount: number };
+  assert.equal(qJoinJson.recorded, true);
+  assert.equal(qJoinJson.joinCount, 1);
+
+  // 5) Replacing or removing a LIVE Zoom meeting requires confirmReplaceLive=true (409)
+  const privBefore = store.rawGet<EventPrivateRecord>(`event_private/${ev1.id}`)!;
+  store.seedDoc(`event_private/${ev1.id}`, {
+    ...privBefore,
+    zoomMeetingStatus: 'LIVE',
+  } as unknown as Record<string, unknown>);
+
+  const blockedReplace = await call(
+    'POST',
+    `/api/admin/events/${ev1.id}/zoom/config`,
+    { action: 'LINK_EXISTING', meetingNumber: '81234567800' },
+    adminToken
+  );
+  assert.equal(blockedReplace.status, 409);
+
+  const blockedRemove = await call(
+    'POST',
+    `/api/admin/events/${ev1.id}/zoom/config`,
+    { action: 'REMOVE' },
+    adminToken
+  );
+  assert.equal(blockedRemove.status, 409);
+
+  // Confirmed REMOVE clears Zoom metadata but preserves registration and quiz record
+  const confirmedRemove = await call(
+    'POST',
+    `/api/admin/events/${ev1.id}/zoom/config`,
+    { action: 'REMOVE', confirmReplaceLive: true, zoomMandatory: true },
+    adminToken
+  );
+  assert.equal(confirmedRemove.status, 200);
+  const remJson = (await confirmedRemove.json()) as { configured: boolean; removed: boolean };
+  assert.equal(remJson.configured, false);
+  assert.equal(remJson.removed, true);
+  assert.ok(store.rawGet(`registrations/${ev1.id}_part_1`));
+  assert.ok(store.rawGet(`event_attendance/${ev1.id}_part_1`));
+
+  // 6) Mandatory Zoom blocks live quiz start when unconfigured (409)
+  const quizAfterRemove = store.rawGet<QuizEvent>(`quizzes/${ev1.id}`)!;
+  store.seedDoc(`quizzes/${ev1.id}`, {
+    ...quizAfterRemove,
+    status: 'READY',
+    webinarConfig: {
+      ...quizAfterRemove.webinarConfig!,
+      platform: 'ZOOM',
+      zoomMandatory: true,
+      sdkEnabled: false,
+    },
+  } as unknown as Record<string, unknown>);
+
+  await assert.rejects(
+    async () => {
+      await handleLiveHostAction({
+        store,
+        actor: {
+          uid: 'qm_assigned',
+          email: 'qm@imamsn.org',
+          role: 'QUIZ_MASTER',
+          emailVerified: true,
+          isSuperAdmin: false,
+          user: store.rawGet('users/qm_assigned')!,
+        },
+        quizId: ev1.id,
+        body: { action: 'START_LIVE_QUIZ' },
+        now: nowMs,
+      });
+    },
+    (err: unknown) => {
+      const e = err as { status?: number; details?: { code?: string } } | null;
+      return e?.status === 409 && e?.details?.code === 'ZOOM_MANDATORY_NOT_CONFIGURED';
+    }
+  );
+
+  // Verify QM startZoom endpoint also refuses mandatory unconfigured event
+  const startMandatoryFail = await call('POST', `/api/events/${ev1.id}/zoom/start`, {}, qmToken);
+  assert.equal(startMandatoryFail.status, 409);
+  const startFailBody = (await startMandatoryFail.json()) as { details?: { code?: string } };
+  assert.equal(startFailBody.details?.code, 'ZOOM_MANDATORY_NOT_CONFIGURED');
+});
+
+test('host ZAK 403/404 diagnostics expose user:read:zak:admin guidance without leaking secrets', async () => {
+  resetZoomRateLimitsForTests();
+  resetZoomTokenCacheForTests();
+  const nowMs = Date.now();
+  const nowSec = Math.floor(nowMs / 1000);
+  const { privateKey, resolvePublicKey } = await createEphemeralRsaKeys();
+  const { store, ev1 } = seedZoomFixture(nowMs);
+  store.seedDoc(`event_private/${ev1.id}`, {
+    eventId: ev1.id,
+    zoomMeetingNumber: '81234567890',
+    zoomMeetingStatus: 'SCHEDULED',
+    zoomHostUserId: 'host@imamsn.org',
+    updatedAt: nowMs,
+  } as unknown as Record<string, unknown>);
+
+  const qmToken = await mintFirebaseToken(privateKey, 'qm_assigned', 'qm@imamsn.org', nowSec);
+
+  const makeHandler = (zakStatus: 403 | 404) =>
+    createWorkerFetchHandler({
+      envOverride: FULL_ZOOM_ENV,
+      storeFactory: () => store,
+      resolvePublicKey,
+      fetchFn: async (input) => {
+        const url = String(input);
+        if (url.includes('/oauth/token')) {
+          return new Response(JSON.stringify({ access_token: 's2s_tok_secret', expires_in: 3600 }), {
+            status: 200,
+          });
+        }
+        if (url.includes('/token?type=zak')) {
+          return new Response(
+            JSON.stringify({
+              code: zakStatus === 403 ? 4711 : 1001,
+              message: 'raw_upstream_secret_body_should_never_leak',
+            }),
+            { status: zakStatus }
+          );
+        }
+        if (url.includes('/meetings/')) {
+          return new Response(
+            JSON.stringify({
+              id: 81234567890,
+              topic: ev1.title,
+              password: 'HiddenPass42',
+              host_id: 'host@imamsn.org',
+            }),
+            { status: 200 }
+          );
+        }
+        return new Response('{}', { status: 200 });
+      },
+      nowFn: () => nowMs,
+    });
+
+  // Case 1: ZAK 403 -> missing user:read:zak:admin scope
+  const handler403 = makeHandler(403);
+  const res403 = await handler403(
+    new Request(`https://api.imamsn.org/api/events/${ev1.id}/zoom/start`, {
+      method: 'POST',
+      headers: {
+        Origin: ALLOWED_ORIGIN,
+        Authorization: `Bearer ${qmToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ idempotencyKey: 'zak_403_test' }),
+    }),
+    FULL_ZOOM_ENV
+  );
+  assert.equal(res403.status, 200);
+  const body403 = (await res403.json()) as {
+    hostAuthorized: boolean;
+    hostAuthErrorCode?: string;
+    hostAuthNotice?: string;
+    zak?: string;
+  };
+  assert.equal(body403.hostAuthorized, false);
+  assert.equal(body403.zak, undefined);
+  assert.equal(body403.hostAuthErrorCode, 'ZOOM_ZAK_SCOPE_MISSING');
+  assert.match(body403.hostAuthNotice ?? '', /user:read:zak:admin/);
+  assert.equal(JSON.stringify(body403).includes('raw_upstream_secret_body'), false);
+  assert.equal(JSON.stringify(body403).includes('s2s_tok_secret'), false);
+
+  // Signature endpoint with role=1 & includeZak=true also reports hostAuthorized: false
+  const sigRes = await handler403(
+    new Request(`https://api.imamsn.org/api/live/${ev1.id}/zoom-signature`, {
+      method: 'POST',
+      headers: {
+        Origin: ALLOWED_ORIGIN,
+        Authorization: `Bearer ${qmToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ mode: 'MEETING_SDK', role: 1, includeZak: true }),
+    }),
+    FULL_ZOOM_ENV
+  );
+  assert.equal(sigRes.status, 200);
+  const sigBody = (await sigRes.json()) as {
+    role: number;
+    hostAuthorized?: boolean;
+    hostAuthErrorCode?: string;
+    zak?: string;
+  };
+  assert.equal(sigBody.role, 1);
+  assert.equal(sigBody.hostAuthorized, false);
+  assert.equal(sigBody.hostAuthErrorCode, 'ZOOM_ZAK_SCOPE_MISSING');
+  assert.equal(sigBody.zak, undefined);
+
+  // Case 2: ZAK 404 -> invalid ZOOM_DEFAULT_HOST_USER_ID
+  resetZoomRateLimitsForTests();
+  const handler404 = makeHandler(404);
+  const res404 = await handler404(
+    new Request(`https://api.imamsn.org/api/events/${ev1.id}/zoom/start`, {
+      method: 'POST',
+      headers: {
+        Origin: ALLOWED_ORIGIN,
+        Authorization: `Bearer ${qmToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ idempotencyKey: 'zak_404_test' }),
+    }),
+    FULL_ZOOM_ENV
+  );
+  assert.equal(res404.status, 200);
+  const body404 = (await res404.json()) as {
+    hostAuthorized: boolean;
+    hostAuthErrorCode?: string;
+    hostAuthNotice?: string;
+  };
+  assert.equal(body404.hostAuthorized, false);
+  assert.equal(body404.hostAuthErrorCode, 'ZOOM_HOST_USER_NOT_FOUND');
+  assert.match(body404.hostAuthNotice ?? '', /ZOOM_DEFAULT_HOST_USER_ID/);
+});
+
+test('END_LIVE_QUIZ detects orphaned LIVE Zoom session and late joiner status hides private credentials', async () => {
+  resetZoomRateLimitsForTests();
+  resetZoomTokenCacheForTests();
+  const nowMs = Date.now();
+  const nowSec = Math.floor(nowMs / 1000);
+  const { privateKey, resolvePublicKey } = await createEphemeralRsaKeys();
+  const { store, ev1, qmActor } = seedZoomFixture(nowMs);
+
+  const priv = store.rawGet<EventPrivateRecord>(`event_private/${ev1.id}`)!;
+  store.seedDoc(`event_private/${ev1.id}`, {
+    ...priv,
+    zoomMeetingNumber: '81234567890',
+    zoomMeetingStatus: 'LIVE',
+    meetingPassword: 'PrivatePass99',
+    zoomStartedAt: nowMs - 60_000,
+  } as unknown as Record<string, unknown>);
+  store.seedDoc('users/unreg_1', {
+    id: 'unreg_1',
+    uid: 'unreg_1',
+    email: 'unreg@imamsn.org',
+    fullName: 'Unregistered Participant',
+    role: 'PARTICIPANT',
+    isActive: true,
+    createdAt: nowMs,
+    updatedAt: nowMs,
+  });
+
+  // Late joiner status check sees LIVE + meetingNumber, never password or ZAK
+  const partToken = await mintFirebaseToken(privateKey, 'part_1', 'p1@imamsn.org', nowSec);
+  const unregToken = await mintFirebaseToken(privateKey, 'unreg_1', 'unreg@imamsn.org', nowSec);
+  const handler = createWorkerFetchHandler({
+    envOverride: FULL_ZOOM_ENV,
+    storeFactory: () => store,
+    resolvePublicKey,
+    nowFn: () => nowMs,
+  });
+
+  const lateStatusRes = await handler(
+    new Request(`https://api.imamsn.org/api/events/${ev1.id}/zoom/status`, {
+      method: 'GET',
+      headers: { Origin: ALLOWED_ORIGIN, Authorization: `Bearer ${partToken}` },
+    }),
+    FULL_ZOOM_ENV
+  );
+  assert.equal(lateStatusRes.status, 200);
+  const lateStatus = (await lateStatusRes.json()) as Record<string, unknown>;
+  assert.equal(lateStatus.status, 'LIVE');
+  assert.equal(lateStatus.joinAuthorized, true);
+  assert.equal(lateStatus.meetingNumber, '81234567890');
+  assert.equal(JSON.stringify(lateStatus).includes('PrivatePass99'), false);
+  assert.equal('zak' in lateStatus, false);
+
+  // Unregistered user gets joinAuthorized=false and NO meetingNumber
+  const unregStatusRes = await handler(
+    new Request(`https://api.imamsn.org/api/events/${ev1.id}/zoom/status`, {
+      method: 'GET',
+      headers: { Origin: ALLOWED_ORIGIN, Authorization: `Bearer ${unregToken}` },
+    }),
+    FULL_ZOOM_ENV
+  );
+  assert.equal(unregStatusRes.status, 200);
+  const unregStatus = (await unregStatusRes.json()) as Record<string, unknown>;
+  assert.equal(unregStatus.joinAuthorized, false);
+  assert.equal('meetingNumber' in unregStatus, false);
+
+  // Unregistered participant cannot obtain Meeting SDK signature (403)
+  const unregSigRes = await handler(
+    new Request(`https://api.imamsn.org/api/live/${ev1.id}/zoom-signature`, {
+      method: 'POST',
+      headers: {
+        Origin: ALLOWED_ORIGIN,
+        Authorization: `Bearer ${unregToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ mode: 'MEETING_SDK' }),
+    }),
+    FULL_ZOOM_ENV
+  );
+  assert.equal(unregSigRes.status, 403);
+
+  // Ending live quiz while Zoom is LIVE finalizes quiz and flags orphaned Zoom session
+  const endRes = await handleLiveHostAction({
+    store,
+    actor: qmActor,
+    quizId: ev1.id,
+    body: { action: 'END_LIVE_QUIZ' },
+    now: nowMs,
+  });
+
+  assert.equal(endRes.zoomSessionActive, true);
+  assert.match(endRes.zoomCleanupWarning ?? '', /Zoom session is still active/i);
+  assert.equal(store.rawGet<QuizEvent>(`quizzes/${ev1.id}`)?.status, 'COMPLETED');
+});
+
+test('optional QUIZ without Zoom config starts live normally while WEBINAR role capping holds', async () => {
+  resetZoomRateLimitsForTests();
+  resetZoomTokenCacheForTests();
+  const nowMs = Date.now();
+  const nowSec = Math.floor(nowMs / 1000);
+  const { privateKey, resolvePublicKey } = await createEphemeralRsaKeys();
+  const { store, ev1, qmActor } = seedZoomFixture(nowMs);
+
+  // Optional quiz with NO Zoom config
+  store.seedDoc(`quizzes/${ev1.id}`, {
+    ...ev1,
+    status: 'READY',
+    webinarConfig: {
+      platform: 'NONE',
+      date: '',
+      startTime: '',
+      endTime: '',
+      hostIds: [],
+      speakerIds: [],
+      coordinatorIds: [],
+      zoomMandatory: false,
+      sdkEnabled: false,
+    },
+  } as unknown as Record<string, unknown>);
+
+  // Optional quiz with NO Zoom config must NOT fail with ZOOM_MANDATORY_NOT_CONFIGURED
+  let zoomMandatoryErrorThrown = false;
+  try {
+    await handleLiveHostAction({
+      store,
+      actor: qmActor,
+      quizId: ev1.id,
+      body: { action: 'START_LIVE_QUIZ' },
+      now: nowMs,
+    });
+  } catch (err) {
+    const e = err as { details?: { code?: string } } | null;
+    if (e?.details?.code === 'ZOOM_MANDATORY_NOT_CONFIGURED') {
+      zoomMandatoryErrorThrown = true;
+    }
+  }
+  assert.equal(zoomMandatoryErrorThrown, false);
+
+  // Participant requesting role=1 on a WEBINAR event is strictly capped to role=0 with no ZAK
+  const webinarId = 'webinar_cap_test';
+  store.seedDoc(`quizzes/${webinarId}`, {
+    ...ev1,
+    id: webinarId,
+    eventType: 'WEBINAR',
+    status: 'PUBLISHED',
+    webinarConfig: {
+      platform: 'ZOOM',
+      date: '2026-12-30',
+      startTime: '18:00',
+      endTime: '19:00',
+      hostIds: ['qm_assigned'],
+      speakerIds: [],
+      coordinatorIds: [],
+      externalMeetingId: '89999999999',
+      sdkEnabled: true,
+      zoomMeetingStatus: 'LIVE',
+    },
+  } as unknown as Record<string, unknown>);
+  store.seedDoc(`registrations/${webinarId}_part_1`, {
+    id: `${webinarId}_part_1`,
+    quizId: webinarId,
+    userId: 'part_1',
+    participantId: 'P001',
+    fullName: 'Participant One',
+    email: 'p1@imamsn.org',
+    status: 'REGISTERED',
+    registeredAt: nowMs,
+  } as unknown as Record<string, unknown>);
+
+  const partToken = await mintFirebaseToken(privateKey, 'part_1', 'p1@imamsn.org', nowSec);
+  const handler = createWorkerFetchHandler({
+    envOverride: FULL_ZOOM_ENV,
+    storeFactory: () => store,
+    resolvePublicKey,
+    nowFn: () => nowMs,
+  });
+  const webSig = await handler(
+    new Request(`https://api.imamsn.org/api/live/${webinarId}/zoom-signature`, {
+      method: 'POST',
+      headers: {
+        Origin: ALLOWED_ORIGIN,
+        Authorization: `Bearer ${partToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ mode: 'MEETING_SDK', role: 1, includeZak: true }),
+    }),
+    FULL_ZOOM_ENV
+  );
+  assert.equal(webSig.status, 200);
+  const webSigBody = (await webSig.json()) as { role: number; signature: string; zak?: string };
+  assert.equal(webSigBody.role, 0);
+  assert.equal(webSigBody.zak, undefined);
+  const decodedPayload = decodeJwtPart<{ role: number; mn: string }>(webSigBody.signature.split('.')[1]);
+  assert.equal(decodedPayload.role, 0);
+  assert.equal(decodedPayload.mn, '89999999999');
+});
+
+

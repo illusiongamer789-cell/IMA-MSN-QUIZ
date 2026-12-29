@@ -277,14 +277,20 @@ export interface EventCoordinatorAssignment {
   college?: string;
 }
 
-export type WebinarPlatform = 'ZOOM' | 'YOUTUBE_LIVE' | 'OTHER';
+export type WebinarPlatform = 'ZOOM' | 'YOUTUBE_LIVE' | 'OTHER' | 'NONE';
+
+export type ZoomConfigMode = 'LINK_EXISTING' | 'AUTO_CREATE' | 'CONFIGURE_LATER';
 
 export type ZoomMeetingLifecycleStatus =
   | 'NOT_CONFIGURED'
+  | 'CONFIGURED'
   | 'SCHEDULED'
   | 'STARTING'
+  | 'CONNECTING'
   | 'LIVE'
-  | 'ENDED';
+  | 'RECONNECTING'
+  | 'ENDED'
+  | 'FAILED';
 
 export interface WebinarConfig {
   platform: WebinarPlatform;
@@ -304,6 +310,10 @@ export interface WebinarConfig {
   zoomEndedAt?: number | null;
   zoomStartedBy?: string | null;
   zoomMode?: 'MEETING' | 'WEBINAR';
+  zoomConfigMode?: ZoomConfigMode;
+  zoomMandatory?: boolean;
+  zoomHostDisplayName?: string;
+  zoomParticipantInstructions?: string;
 }
 
 // Collection: "event_private" (Worker-only — NEVER readable/writable by browsers)

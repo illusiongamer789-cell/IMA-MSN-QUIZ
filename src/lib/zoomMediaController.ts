@@ -19,7 +19,98 @@
 //    permissions uninterrupted.
 // ============================================================================
 
-export type ZoomSdkMode = 'VIDEO_SDK' | 'MEETING_SDK_COMPONENT' | 'UNCONFIGURED';
+export type ZoomSdkMode =
+  | 'VIDEO_SDK'
+  | 'MEETING_SDK_COMPONENT'
+  | 'MEETING_SDK_CLIENT'
+  | 'UNCONFIGURED';
+
+export type ZoomMeetingViewVariant = 'COMPONENT' | 'CLIENT';
+
+/**
+ * Detects mobile / Android Chrome / iOS browsers where Zoom Meeting SDK
+ * Component View has known layout and media restrictions and Client View
+ * (`ZoomMtg`) is preferred.
+ */
+export function isMobileBrowser(
+  userAgent?: string,
+  maxTouchPoints?: number
+): boolean {
+  const ua =
+    userAgent ?? (typeof navigator !== 'undefined' ? navigator.userAgent : '');
+  const touch =
+    maxTouchPoints ??
+    (typeof navigator !== 'undefined'
+      ? (navigator as { maxTouchPoints?: number }).maxTouchPoints ?? 0
+      : 0);
+  if (!ua) return false;
+  if (/Android|webOS|iPhone|iPod|BlackBerry|IEMobile|Opera Mini/i.test(ua)) {
+    return true;
+  }
+  // iPadOS Safari reports Macintosh UA with multi-touch points.
+  if (/iPad/i.test(ua) || (/Macintosh/i.test(ua) && touch > 1)) {
+    return true;
+  }
+  return false;
+}
+
+export function resolvePreferredZoomMeetingView(
+  userAgent?: string,
+  maxTouchPoints?: number
+): ZoomMeetingViewVariant {
+  return isMobileBrowser(userAgent, maxTouchPoints) ? 'CLIENT' : 'COMPONENT';
+}
+
+/**
+ * Translates browser permission / media / device / Zoom SDK errors into clear
+ * user-facing messages without crashing or leaving the live quiz.
+ */
+export function formatZoomMediaError(err: unknown): string {
+  const rawMessage =
+    err instanceof Error
+      ? err.message
+      : typeof err === 'object' && err !== null && 'reason' in err
+        ? String((err as { reason?: unknown }).reason ?? '')
+        : typeof err === 'string'
+          ? err
+          : '';
+  const name =
+    err instanceof Error
+      ? err.name
+      : typeof err === 'object' && err !== null && 'name' in err
+        ? String((err as { name?: unknown }).name ?? '')
+        : '';
+  const combined = `${name} ${rawMessage}`.toLowerCase();
+
+  if (
+    name === 'NotAllowedError' ||
+    name === 'PermissionDeniedError' ||
+    combined.includes('permission denied') ||
+    combined.includes('not allowed')
+  ) {
+    return 'Camera or microphone permission was denied. Allow access in your browser site settings to join with audio/video — your quiz continues unaffected.';
+  }
+  if (name === 'NotFoundError' || combined.includes('device not found')) {
+    return 'No microphone or camera was found on this device. Your quiz continues unaffected.';
+  }
+  if (name === 'NotReadableError' || combined.includes('track start')) {
+    return 'Your microphone or camera is already in use by another app. Close the other app and click Rejoin Zoom.';
+  }
+  if (
+    name === 'NotSupportedError' ||
+    combined.includes('not supported') ||
+    combined.includes('insecure context')
+  ) {
+    return 'This browser does not support embedded Zoom video/audio. Try updating Chrome/Safari on HTTPS — your quiz continues unaffected.';
+  }
+  if (combined.includes('passcode') || combined.includes('password')) {
+    return 'Zoom rejected the meeting passcode. Please ask the organizer to verify the configured passcode.';
+  }
+  if (combined.includes('meeting not started') || combined.includes('waiting for the host')) {
+    return 'The Zoom meeting has not been started by the host yet. You can retry joining in a moment while your quiz stays active.';
+  }
+  return rawMessage || 'Unable to connect to Zoom session. Your quiz continues unaffected.';
+}
 
 export type ZoomConnectionStatus =
   | 'DISCONNECTED'
@@ -39,6 +130,7 @@ export interface ZoomSessionConnectConfig {
   passcode?: string;
   userName: string;
   containerElement?: HTMLElement | null;
+  leaveUrl?: string;
 }
 
 export interface ZoomSuspendVideoResult {
@@ -155,8 +247,9 @@ export function createZoomVideoSdkAdapter(
 
   const clearAttachedDom = (target: HTMLElement | null) => {
     if (!target) return;
-    while (target.firstChild) {
-      target.removeChild(target.firstChild);
+    const node = target as { firstChild?: unknown; removeChild?: (child: unknown) => void };
+    while (node.firstChild && typeof node.removeChild === 'function') {
+      node.removeChild(node.firstChild);
     }
   };
 
@@ -190,7 +283,7 @@ export function createZoomVideoSdkAdapter(
         for (const peer of client.getAllUser()) {
           if (peer.bVideoOn) {
             const el = await stream.attachVideo(peer.userId, 2);
-            containerEl.appendChild(el);
+            (containerEl as { appendChild: (child: unknown) => void }).appendChild(el);
             attachedUserIds.add(peer.userId);
             incomingVideoActive = true;
           }
@@ -276,7 +369,7 @@ export function createZoomVideoSdkAdapter(
         for (const peer of currentVideoPeers) {
           try {
             const el = await stream.attachVideo(peer.userId, 2);
-            containerEl.appendChild(el);
+            (containerEl as { appendChild: (child: unknown) => void }).appendChild(el);
             attachedUserIds.add(peer.userId);
           } catch {
             incomingVideoRestored = false;
@@ -453,6 +546,244 @@ export function createZoomMeetingSdkComponentAdapter(
       client = null;
       cameraStoppedByMinimize = false;
       await active.leaveMeeting().catch(() => {});
+    },
+  };
+}
+
+export interface ZoomMeetingClientViewLike {
+  setZoomJSLib?(path: string, dir: string): void;
+  preLoadWasm?(): void;
+  prepareWebSDK?(): void;
+  checkSystemRequirements?(): boolean | Record<string, unknown>;
+  init(opts: {
+    leaveUrl: string;
+    patchJsMedia?: boolean;
+    disablePreview?: boolean;
+    isSupportAV?: boolean;
+    isSupportChat?: boolean;
+    success?: () => void;
+    error?: (err: unknown) => void;
+  }): void;
+  join(opts: {
+    signature: string;
+    sdkKey: string;
+    meetingNumber: string;
+    userName: string;
+    passWord?: string;
+    zak?: string;
+    success?: () => void;
+    error?: (err: unknown) => void;
+  }): void;
+  leaveMeeting(opts?: { success?: () => void; error?: (err: unknown) => void }): void;
+  stopVideo?(): Promise<void> | void;
+  startVideo?(): Promise<void> | void;
+  mute?(opts: { mute: boolean } | boolean): Promise<void> | void;
+}
+
+const MEETING_CLIENT_ROOT_NOTICE =
+  'Mobile browsers use Zoom Meeting SDK Client View for improved compatibility. Leaving Zoom returns you directly to your quiz without affecting your timer or answers.';
+
+function setZoomClientRootVisible(visible: boolean): void {
+  const doc = (globalThis as {
+    document?: {
+      getElementById?: (id: string) => { style?: { display?: string } } | null;
+      body?: { dataset?: Record<string, string> };
+    };
+  }).document;
+  if (!doc) return;
+  const root = doc.getElementById?.('zmmtg-root');
+  if (root?.style) {
+    root.style.display = visible ? 'block' : 'none';
+  }
+  if (doc.body?.dataset) {
+    doc.body.dataset.zoomClientActive = visible ? 'true' : 'false';
+  }
+}
+
+/**
+ * Adapter for @zoom/meetingsdk Client View (`ZoomMtg`) used on Android Chrome
+ * and other supported mobile browsers where Component View is unreliable.
+ * Uses exact Zoom Client View API field casing (`passWord`), handles
+ * camera/mic permission errors gracefully, and hides `#zmmtg-root` whenever
+ * minimized or disconnected so the quiz remains unobstructed.
+ */
+export function createZoomMeetingSdkClientAdapter(
+  createClient: () => ZoomMeetingClientViewLike,
+  options?: { jsLibUrl?: string; defaultLeaveUrl?: string }
+): ZoomMediaAdapter {
+  let client: ZoomMeetingClientViewLike | null = null;
+  let cameraStoppedByMinimize = false;
+
+  return {
+    mode: 'MEETING_SDK_CLIENT',
+
+    async connect(config) {
+      const effectiveClientId = config.clientId ?? config.sdkKey;
+      if (!config.meetingNumber || !effectiveClientId) {
+        throw new Error('Meeting number and server-provided Client ID are required.');
+      }
+      client = createClient();
+
+      if (typeof client.checkSystemRequirements === 'function') {
+        const reqs = client.checkSystemRequirements();
+        if (reqs === false) {
+          throw new Error(
+            'This mobile browser does not meet Zoom Meeting SDK system requirements.'
+          );
+        }
+      }
+
+      if (options?.jsLibUrl && typeof client.setZoomJSLib === 'function') {
+        client.setZoomJSLib(options.jsLibUrl, '/av');
+      }
+      if (typeof client.preLoadWasm === 'function') {
+        client.preLoadWasm();
+      }
+      if (typeof client.prepareWebSDK === 'function') {
+        client.prepareWebSDK();
+      }
+
+      const winHref = (globalThis as { window?: { location?: { href?: string } } }).window
+        ?.location?.href;
+      const leaveUrl =
+        config.leaveUrl ?? options?.defaultLeaveUrl ?? winHref ?? 'https://localhost';
+
+      setZoomClientRootVisible(true);
+
+      try {
+        await new Promise<void>((resolve, reject) => {
+          client!.init({
+            leaveUrl,
+            patchJsMedia: true,
+            disablePreview: true,
+            isSupportAV: true,
+            isSupportChat: false,
+            success: () => resolve(),
+            error: (err) => reject(new Error(formatZoomMediaError(err))),
+          });
+        });
+
+        await new Promise<void>((resolve, reject) => {
+          client!.join({
+            signature: config.signature,
+            sdkKey: effectiveClientId,
+            meetingNumber: config.meetingNumber!,
+            userName: config.userName,
+            // Zoom Meeting SDK Client View requires `passWord` (capital W).
+            passWord: config.passcode ?? '',
+            ...(config.zak ? { zak: config.zak } : {}),
+            success: () => resolve(),
+            error: (err) => reject(new Error(formatZoomMediaError(err))),
+          });
+        });
+      } catch (err) {
+        setZoomClientRootVisible(false);
+        client = null;
+        throw new Error(formatZoomMediaError(err));
+      }
+
+      return {
+        audioConnected: true,
+        outgoingVideoActive: true,
+        incomingVideoActive: true,
+        micMuted: false,
+        limitation: MEETING_CLIENT_ROOT_NOTICE,
+      };
+    },
+
+    async suspendVideoPreserveAudio() {
+      if (!client) {
+        return {
+          outgoingVideoStopped: false,
+          incomingVideoStopped: false,
+          audioConnected: false,
+          micPreserved: false,
+          limitation: 'Zoom meeting is not connected.',
+        };
+      }
+      let outgoingVideoStopped = false;
+      if (typeof client.stopVideo === 'function') {
+        try {
+          await client.stopVideo();
+          outgoingVideoStopped = true;
+          cameraStoppedByMinimize = true;
+        } catch {
+          outgoingVideoStopped = false;
+        }
+      }
+      // Hide Client View overlay so the participant sees the full quiz room while audio stays connected.
+      setZoomClientRootVisible(false);
+      return {
+        outgoingVideoStopped,
+        incomingVideoStopped: false,
+        audioConnected: true,
+        micPreserved: true,
+        limitation:
+          'Zoom Client View is minimized to show your quiz. Meeting audio stays connected; incoming video decoding cannot be disabled independently via JS API.',
+      };
+    },
+
+    async restoreVideo() {
+      if (!client) {
+        return {
+          outgoingVideoRestored: false,
+          incomingVideoRestored: false,
+          audioConnected: false,
+          limitation: 'Zoom meeting is not connected.',
+        };
+      }
+      setZoomClientRootVisible(true);
+      let outgoingVideoRestored = !cameraStoppedByMinimize;
+      if (cameraStoppedByMinimize && typeof client.startVideo === 'function') {
+        try {
+          await client.startVideo();
+          outgoingVideoRestored = true;
+          cameraStoppedByMinimize = false;
+        } catch {
+          outgoingVideoRestored = false;
+        }
+      }
+      return {
+        outgoingVideoRestored,
+        incomingVideoRestored: true,
+        audioConnected: true,
+        limitation: MEETING_CLIENT_ROOT_NOTICE,
+      };
+    },
+
+    async setMicMuted(muted: boolean) {
+      if (!client || typeof client.mute !== 'function') {
+        throw new Error('Microphone control is unavailable in this Zoom client.');
+      }
+      await client.mute({ mute: muted });
+      return { micMuted: muted };
+    },
+
+    async disconnect() {
+      setZoomClientRootVisible(false);
+      if (!client) return;
+      const active = client;
+      client = null;
+      cameraStoppedByMinimize = false;
+      await new Promise<void>((resolve) => {
+        let settled = false;
+        let timer: ReturnType<typeof setTimeout> | null = null;
+        const finish = () => {
+          if (settled) return;
+          settled = true;
+          if (timer) clearTimeout(timer);
+          resolve();
+        };
+        timer = setTimeout(finish, 1500);
+        try {
+          active.leaveMeeting({
+            success: finish,
+            error: finish,
+          });
+        } catch {
+          finish();
+        }
+      });
     },
   };
 }

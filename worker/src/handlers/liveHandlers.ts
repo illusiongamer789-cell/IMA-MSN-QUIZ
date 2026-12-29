@@ -18,6 +18,7 @@ import {
 } from '../../../shared/liveEngine';
 import { evaluateExamReadiness } from '../../../shared/readiness';
 import type {
+  EventPrivateRecord,
   IntegrityEventRecord,
   IntegrityRiskLevel,
   LeaderboardEntry,
@@ -740,7 +741,11 @@ export async function handleLiveHostAction(params: {
   quizId: string;
   body: Record<string, unknown>;
   now?: number;
-}): Promise<{ liveState: LiveQuizSessionState }> {
+}): Promise<{
+  liveState: LiveQuizSessionState;
+  zoomSessionActive?: boolean;
+  zoomCleanupWarning?: string;
+}> {
   const { store, actor, quizId, body } = params;
   const now = params.now ?? Date.now();
   assertValidDocId(quizId, 'Quiz ID');
@@ -865,6 +870,18 @@ export async function handleLiveHostAction(params: {
 
   switch (action) {
     case 'START_LIVE_QUIZ': {
+      if (
+        quiz.webinarConfig?.platform === 'ZOOM' &&
+        quiz.webinarConfig.zoomMandatory === true &&
+        !quiz.webinarConfig.externalMeetingId &&
+        !quiz.webinarConfig.sdkEnabled
+      ) {
+        throw new WorkerHttpError(
+          'Cannot start live quiz: Zoom is marked as mandatory for this event, but no Zoom meeting is configured yet.',
+          409,
+          { code: 'ZOOM_MANDATORY_NOT_CONFIGURED' }
+        );
+      }
       const readiness = evaluateExamReadiness(quiz, questionsWithKeys);
       if (!readiness.isLaunchable) {
         throw new WorkerHttpError(
@@ -1778,7 +1795,26 @@ export async function handleLiveHostAction(params: {
         now,
       });
 
-      return { liveState: nextState };
+      let zoomSessionActive = false;
+      let zoomCleanupWarning: string | undefined;
+      try {
+        const privateSnap = await store.getDoc<EventPrivateRecord>(`event_private/${quiz.id}`);
+        const zoomStatus =
+          privateSnap?.data.zoomMeetingStatus ?? quiz.webinarConfig?.zoomMeetingStatus;
+        if (zoomStatus === 'LIVE' || zoomStatus === 'STARTING') {
+          zoomSessionActive = true;
+          zoomCleanupWarning =
+            'The quiz has ended, but the linked Zoom session is still active. Please end the Zoom meeting from host controls when ready.';
+        }
+      } catch {
+        // Never block quiz finalization if optional Zoom status lookup fails
+      }
+
+      return {
+        liveState: nextState,
+        zoomSessionActive,
+        ...(zoomCleanupWarning ? { zoomCleanupWarning } : {}),
+      };
     }
 
     case 'RESOLVE_QUESTION_DISPUTE': {

@@ -339,7 +339,7 @@ export function UpcomingEventPopupModal({
                   <div className="flex items-start gap-2">
                     <Calendar className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#0F766E] dark:text-[#66D6CB]" aria-hidden="true" />
                     <div>
-                      <dt className="text-[#5A6870] dark:text-[#93A0A6]">Exam date &amp; time</dt>
+                      <dt className="text-[#5A6870] dark:text-[#93A0A6]">Event date &amp; time</dt>
                       <dd className="font-mono font-medium text-[#111B20] dark:text-[#E8E8DE] tabular-nums">
                         {formatDateTime(activeEvent.quizStartsAt)}
                       </dd>

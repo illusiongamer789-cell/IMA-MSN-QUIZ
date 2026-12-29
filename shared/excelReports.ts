@@ -187,7 +187,12 @@ export async function buildRegistrationsWorkbook(
       ev?.title ?? r.quizId,
       getEventTypeLabel(r.eventType ?? evType),
       getEventLevelLabel(ev?.competitionScope),
-      att ? formatEnumLabel(att.status, 'Not Recorded') : evType === 'WEBINAR' ? 'Not Recorded' : 'N/A',
+      att
+        ? formatEnumLabel(att.status, 'Not Recorded')
+        : evType === 'WEBINAR' ||
+            (evType === 'QUIZ' && ev?.webinarConfig?.platform === 'ZOOM')
+          ? 'Not Recorded'
+          : 'N/A',
     ]);
     row.height = 20;
     const isAlt = idx % 2 === 1;

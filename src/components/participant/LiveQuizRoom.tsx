@@ -15,7 +15,11 @@ import {
 } from 'lucide-react';
 import { doc, onSnapshot } from 'firebase/firestore';
 import { resolveLiveQuestionPhase, type LiveQuestionPhase } from '../../../shared/liveEngine';
-import type { LiveParticipantSnapshot, QuizSessionRecord } from '../../../shared/types';
+import type {
+  LiveParticipantSnapshot,
+  QuizSessionRecord,
+  ZoomMeetingLifecycleStatus,
+} from '../../../shared/types';
 import { useAuth } from '../../context/AuthContext';
 import { ApiError } from '../../lib/api';
 import { getPendingFirebaseHandles } from '../../lib/firebase';
@@ -36,6 +40,8 @@ interface LiveQuizRoomProps {
   onExitLiveRoom: () => void;
   zoomAdapter?: ZoomMediaAdapter | null;
   zoomTarget?: LiveZoomSessionTarget | null;
+  zoomMeetingStatus?: ZoomMeetingLifecycleStatus;
+  trackZoomAttendance?: boolean;
 }
 
 function formatClock(ms: number): string {
@@ -50,6 +56,8 @@ export function LiveQuizRoom({
   onExitLiveRoom,
   zoomAdapter = null,
   zoomTarget = null,
+  zoomMeetingStatus,
+  trackZoomAttendance = true,
 }: LiveQuizRoomProps) {
   const { user } = useAuth();
   const { snapshot, setSnapshot, connectionStatus, serverOffsetMs, lastSyncError } =
@@ -330,7 +338,7 @@ export function LiveQuizRoom({
     activeData.leaderboard !== null;
 
   return (
-    <div className="relative min-h-screen bg-[#F4F5EF] dark:bg-[#111B20] text-[#111B20] dark:text-[#E8E8DE] flex flex-col exam-no-select transition-colors">
+    <div className="relative h-[100dvh] w-full overflow-hidden bg-[#F4F5EF] dark:bg-[#111B20] text-[#111B20] dark:text-[#E8E8DE] flex flex-col exam-no-select transition-colors">
       {/* Dynamic Subtle Anti-Leak Watermark */}
       {quiz.integrityPolicy.enableDynamicWatermark && (
         <div
@@ -348,8 +356,8 @@ export function LiveQuizRoom({
         </div>
       )}
 
-      {/* Championship Broadcast Header */}
-      <header className="sticky top-0 z-30 border-b border-[#111B20]/15 dark:border-[#75838A]/30 bg-[#EAECE4] dark:bg-[#0C1317]">
+      {/* Championship Broadcast Header (pinned at top, never scrolls) */}
+      <header className="shrink-0 z-30 border-b border-[#111B20]/15 dark:border-[#75838A]/30 bg-[#EAECE4] dark:bg-[#0C1317] pt-[env(safe-area-inset-top)]">
         <div className="mx-auto flex max-w-3xl items-center justify-between gap-3 px-4 py-3">
           <div className="min-w-0">
             <p className="truncate font-display text-lg sm:text-xl font-semibold leading-tight text-[#111B20] dark:text-[#E8E8DE]">
@@ -501,11 +509,22 @@ export function LiveQuizRoom({
         </div>
       </header>
 
-      {/* MAIN LIVE ARENA */}
-      <main className="relative z-20 mx-auto w-full max-w-3xl flex-1 px-4 py-5 pb-28 space-y-4">
-        {zoomTarget && (
-          <LiveQuizZoomPanel adapter={zoomAdapter} target={zoomTarget} />
-        )}
+      {/* PINNED TOP ZOOM VIDEO SLOT (never remounts or scrolls when questions change) */}
+      {zoomTarget && (
+        <div className="relative z-20 shrink-0 mx-auto w-full max-w-3xl px-3 pt-2 sm:px-4">
+          <LiveQuizZoomPanel
+            adapter={zoomAdapter}
+            target={zoomTarget}
+            meetingStatus={zoomMeetingStatus}
+            trackAttendance={trackZoomAttendance}
+            embeddedInQuizRoom={true}
+            refreshSignal={liveState.stage}
+          />
+        </div>
+      )}
+
+      {/* INTERNALLY SCROLLABLE QUESTION ARENA (document itself never scrolls) */}
+      <main className="relative z-20 mx-auto w-full max-w-3xl flex-1 min-h-0 overflow-y-auto overscroll-contain px-3 py-3 sm:px-4 sm:py-4 space-y-4">
 
         {/* Quiz Start Broadcast Banner */}
         <AnimatePresence>
@@ -899,9 +918,9 @@ export function LiveQuizRoom({
         )}
       </main>
 
-      {/* Mobile Thumb-Zone Sticky Action Footer */}
+      {/* Docked Bottom Action Bar (safe-area aware, no overlap over question content) */}
       {!showingLiveLeaderboard && currentQuestion && liveState.stage === 'QUESTION_LIVE' && (
-        <footer className="fixed bottom-0 left-0 right-0 z-30 border-t border-[#111B20]/15 dark:border-[#75838A]/30 bg-[#EAECE4]/95 dark:bg-[#0C1317]/95 backdrop-blur-sm px-4 py-3">
+        <footer className="shrink-0 z-30 border-t border-[#111B20]/15 dark:border-[#75838A]/30 bg-[#EAECE4]/95 dark:bg-[#0C1317]/95 backdrop-blur-sm px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
           <div className="mx-auto flex max-w-3xl items-center justify-between gap-3">
             {hasSubmittedCurrent ? (
               <p className="w-full text-center text-sm font-semibold text-[#3F6212] dark:text-[#B9D96B]">
