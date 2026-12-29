@@ -305,7 +305,7 @@ export function assertQuizMasterOrAdminAccess(quiz: QuizEvent, actor: PublicUser
   ) {
     return;
   }
-  throw new ApiError('You are not assigned as a Quiz Master for this examination.', 403);
+  throw new ApiError('You are not assigned as a Coordinator for this examination.', 403);
 }
 
 export function colRef(db: Firestore, name: string): CollectionReference<DocumentData> {

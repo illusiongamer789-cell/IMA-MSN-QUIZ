@@ -34,7 +34,7 @@ export const INTEGRITY_DISCLOSURE_BULLETS: IntegrityNoticeBullet[] = [
     id: 'timestamps-risk',
     heading: 'Authoritative timestamps and automated review scoring',
     detail:
-      'All submitted signals receive authoritative server timestamps, bounded contextual metadata, and weighted risk-scoring summaries designed solely to assist Quiz Masters and National Council Administrators.',
+      'All submitted signals receive authoritative server timestamps, bounded contextual metadata, and weighted risk-scoring summaries designed solely to assist Coordinators and National Council Administrators.',
   },
   {
     id: 'no-silent-biometrics',
@@ -82,7 +82,7 @@ export const INTEGRITY_DISCLOSURE_BULLETS: IntegrityNoticeBullet[] = [
     id: 'data-access',
     heading: 'Who can view your consent and integrity logs',
     detail:
-      'Your enrollment consent record and session integrity timeline are accessible only to you (your own consent status) and authorized Quiz Masters and National Council Administrators responsible for examination oversight.',
+      'Your enrollment consent record and session integrity timeline are accessible only to you (your own consent status) and authorized Coordinators and National Council Administrators responsible for examination oversight.',
   },
   {
     id: 'privacy-retention',

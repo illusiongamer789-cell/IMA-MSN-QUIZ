@@ -40,14 +40,14 @@ export function Navbar({ currentRoute, onNavigate }: NavbarProps) {
           { label: 'Team', route: '/team' },
           { label: 'Contact', route: '/contact' },
           { label: 'Admin', route: '/admin' },
-          { label: 'Quiz Master', route: '/quiz-master' },
+          { label: 'Coordinator', route: '/quiz-master' },
         ]
       : user.role === 'QUIZ_MASTER'
         ? [
             { label: 'Arena', route: '/' },
             { label: 'Team', route: '/team' },
             { label: 'Contact', route: '/contact' },
-            { label: 'Quiz Master', route: '/quiz-master' },
+            { label: 'Coordinator', route: '/quiz-master' },
           ]
         : [
             { label: 'Arena', route: '/' },

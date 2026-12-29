@@ -447,7 +447,7 @@ export async function createAdminUser(
         (typedRole === 'ADMIN'
           ? 'Administrator'
           : typedRole === 'QUIZ_MASTER'
-            ? 'Quiz Master'
+            ? 'Coordinator'
             : undefined),
       ...(participantCode ? { participantId: participantCode } : {}),
       accountStatus: 'ACTIVE',
@@ -1581,7 +1581,7 @@ export async function assignQuizMasters(
       action: 'QUIZ_MASTER_ASSIGNMENT_CHANGED',
       targetType: 'QUIZ',
       targetId: quiz.id,
-      summary: `Updated Quiz Master assignments for "${quiz.title}" (${validIds.length} assigned)`,
+      summary: `Updated Coordinator assignments for "${quiz.title}" (${validIds.length} assigned)`,
       timestamp: now,
     });
     batch.set(auditEntry.ref, auditEntry.data);

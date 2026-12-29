@@ -1,9 +1,9 @@
 // ============================================================================
 // ZOOM MEETING SDK + SERVER-TO-SERVER OAUTH HANDLERS (CLOUDFLARE WORKER)
 // - Current Meeting SDK Client ID / Client Secret HS256 JWT signing (`appKey`
-//   + `sdkKey` compatibility field; NEVER uses deprecated SDK Key/Secret app).
+//   payload field; NEVER uses deprecated SDK Key/Secret app).
 // - Server-to-Server OAuth meeting create / retrieve / end + host ZAK token.
-// - Strict event-specific RBAC: only assigned QM / event host / Admin may
+// - Strict event-specific RBAC: only assigned Coordinator / event host / Admin may
 //   configure, start, end, or receive role=1 host signatures / ZAK tokens.
 // - Participants strictly capped to role=0 attendee signatures and never
 //   receive ZAK tokens, host keys, or upstream secrets.
@@ -264,8 +264,7 @@ async function mintMeetingSdkJwt(params: {
 }): Promise<{ signature: string; expiresAt: number }> {
   const iat = Math.floor(params.now / 1000) - 30;
   const exp = iat + DEFAULT_TOKEN_TTL_SECONDS;
-  // Current Zoom Meeting SDK JWT payload: `appKey` carries the Meeting SDK Client ID;
-  // `sdkKey` mirrors Client ID for backward compatibility across Web SDK 6.x versions.
+  // Current Zoom Meeting SDK JWT payload: `appKey` carries the Meeting SDK Client ID.
   const signature = await signHs256Jwt(
     {
       appKey: params.clientId,
@@ -791,7 +790,7 @@ export async function handleStartEventZoomSession(params: {
   const event = await getQuizOrThrow(store, eventId);
   if (!isAuthorizedZoomHost(event, actor)) {
     throw new WorkerHttpError(
-      'Only an assigned quizmaster, event host, or authorized administrator can start this Zoom session.',
+      'Only an assigned coordinator, event host, or authorized administrator can start this Zoom session.',
       403
     );
   }
@@ -1057,7 +1056,7 @@ export async function handleStartEventZoomSession(params: {
       if (errCode === 'ZOOM_ZAK_SCOPE_MISSING') {
         hostAuthErrorCode = 'ZOOM_ZAK_SCOPE_MISSING';
         hostAuthNotice =
-          'Host ZAK token was rejected (HTTP 403). Add the user:read:token:admin scope (Get a user token) to the Zoom Server-to-Server OAuth app so the Quiz Master can start meetings as authorized host.';
+          'Host ZAK token was rejected (HTTP 403). Add the user:read:token:admin scope (Get a user token) to the Zoom Server-to-Server OAuth app so the Coordinator can start meetings as authorized host.';
       } else if (errCode === 'ZOOM_HOST_USER_NOT_FOUND') {
         hostAuthErrorCode = 'ZOOM_HOST_USER_NOT_FOUND';
         hostAuthNotice =
@@ -1136,7 +1135,7 @@ export async function handleEndEventZoomSession(params: {
   const event = await getQuizOrThrow(store, eventId);
   if (!isAuthorizedZoomHost(event, actor)) {
     throw new WorkerHttpError(
-      'Only an assigned quizmaster, event host, or authorized administrator can end this Zoom session.',
+      'Only an assigned coordinator, event host, or authorized administrator can end this Zoom session.',
       403
     );
   }
@@ -1212,7 +1211,7 @@ export async function handleEndEventZoomSession(params: {
 
 /**
  * Generates a short-lived server-signed Zoom SDK JWT for joining an event.
- * - Uses current Meeting SDK Client ID / Client Secret (`appKey` + `sdkKey`).
+ * - Uses current Meeting SDK Client ID / Client Secret (`appKey`).
  * - Validates meeting number against the event's protected record when linked.
  * - Strictly caps participants to role=0 and NEVER returns host ZAK tokens.
  */
@@ -1342,43 +1341,91 @@ export async function handleCreateZoomSignature(params: {
   if (role === 1 && isHost && body.includeZak === true) {
     const s2sCreds = getZoomS2sCredentials(env);
     if (s2sCreds) {
-      try {
-        zak = await getZoomHostZakToken({
-          creds: s2sCreds,
-          hostUserId: privateDoc?.zoomHostUserId || s2sCreds.defaultHostUserId,
-          fetchFn: params.fetchFn,
-          now,
-        });
-        hostAuthorized = Boolean(zak);
-      } catch (err) {
+      let hostUserId = privateDoc?.zoomHostUserId?.trim() || '';
+      if (!hostUserId && meetingNumber) {
+        try {
+          const linkedMeeting = await getZoomMeeting({
+            creds: s2sCreds,
+            meetingId: meetingNumber,
+            fetchFn: params.fetchFn,
+            now,
+          });
+          if (!linkedMeeting.hostId) {
+            hostAuthorized = false;
+            hostAuthErrorCode = 'ZOOM_HOST_ID_UNRESOLVED';
+            hostAuthNotice =
+              'Zoom returned the meeting details without a host user ID. Verify the meeting is owned by the Zoom account connected to this Server-to-Server OAuth app.';
+          } else {
+            hostUserId = linkedMeeting.hostId;
+            if (privateDoc) {
+              await store
+                .patchDoc(`event_private/${quizId}`, {
+                  zoomHostUserId: hostUserId,
+                  updatedAt: now,
+                })
+                .catch(() => {});
+            }
+          }
+        } catch {
+          hostAuthorized = false;
+          hostAuthErrorCode = 'ZOOM_HOST_ID_LOOKUP_FAILED';
+          hostAuthNotice =
+            'The Worker could not retrieve the Zoom meeting host ID. Verify meeting:read:admin permission and that the meeting belongs to the connected Zoom account.';
+        }
+      } else if (!hostUserId) {
         hostAuthorized = false;
-        const errCode =
-          err instanceof WorkerHttpError
-            ? err.code ??
-              (err.details && typeof err.details === 'object' && 'code' in err.details
-                ? String((err.details as { code?: unknown }).code ?? '')
-                : '')
-            : '';
-        if (errCode === 'ZOOM_ZAK_SCOPE_MISSING') {
-          hostAuthErrorCode = 'ZOOM_ZAK_SCOPE_MISSING';
-          hostAuthNotice =
-            'Host ZAK token was rejected (HTTP 403). Add the user:read:token:admin scope (Get a user token) to the Zoom Server-to-Server OAuth app.';
-        } else if (errCode === 'ZOOM_HOST_USER_NOT_FOUND') {
-          hostAuthErrorCode = 'ZOOM_HOST_USER_NOT_FOUND';
-          hostAuthNotice =
-            'Configured Zoom host user was not found (HTTP 404). Verify ZOOM_DEFAULT_HOST_USER_ID.';
-        } else {
-          const upstream =
-            err instanceof WorkerHttpError && err.details && typeof err.details === 'object'
-              ? (err.details as { upstreamStatus?: number; upstreamCode?: number })
-              : {};
-          hostAuthErrorCode = errCode || 'ZOOM_ZAK_FETCH_FAILED';
-          const diagnostic = [
-            upstream.upstreamStatus !== undefined ? `HTTP ${upstream.upstreamStatus}` : '',
-            upstream.upstreamCode !== undefined ? `Zoom code ${upstream.upstreamCode}` : '',
-          ].filter(Boolean).join(', ');
-          hostAuthNotice =
-            `Zoom host ZAK request failed${diagnostic ? ` (${diagnostic})` : ''}. Verify the host user and the user:read:token:admin permission for the Get a user token endpoint.`;
+        hostAuthErrorCode = 'ZOOM_HOST_ID_UNRESOLVED';
+        hostAuthNotice =
+          'No Zoom host user ID is linked to this meeting yet. Re-save or start the meeting from the host console to resolve its host.';
+      }
+
+      if (!hostAuthErrorCode && hostUserId) {
+        try {
+          zak = await getZoomHostZakToken({
+            creds: s2sCreds,
+            hostUserId,
+            fetchFn: params.fetchFn,
+            now,
+          });
+          hostAuthorized = Boolean(zak);
+        } catch (err) {
+          hostAuthorized = false;
+          const errCode =
+            err instanceof WorkerHttpError
+              ? err.code ??
+                (err.details && typeof err.details === 'object' && 'code' in err.details
+                  ? String((err.details as { code?: unknown }).code ?? '')
+                  : '')
+              : '';
+          if (errCode === 'ZOOM_ZAK_SCOPE_MISSING') {
+            hostAuthErrorCode = 'ZOOM_ZAK_SCOPE_MISSING';
+            hostAuthNotice =
+              'Host ZAK token was rejected (HTTP 403). Add the user:read:token:admin scope (Get a user token) to the Zoom Server-to-Server OAuth app.';
+          } else if (errCode === 'ZOOM_HOST_USER_NOT_FOUND') {
+            hostAuthErrorCode = 'ZOOM_HOST_USER_NOT_FOUND';
+            hostAuthNotice =
+              'Configured Zoom host user was not found (HTTP 404). Verify ZOOM_DEFAULT_HOST_USER_ID.';
+          } else if (errCode === 'ZOOM_OAUTH_FAILED') {
+            hostAuthErrorCode = 'ZOOM_OAUTH_FAILED';
+            hostAuthNotice =
+              'Zoom Server-to-Server OAuth authorization failed while retrieving the host ZAK token. Verify Worker S2S credentials and app activation.';
+          } else if (errCode === 'ZOOM_ZAK_MISSING') {
+            hostAuthErrorCode = 'ZOOM_ZAK_MISSING';
+            hostAuthNotice =
+              'Zoom returned an empty host ZAK token. Host privileges were not verified — verify user:read:token:admin and the assigned Zoom host account.';
+          } else {
+            const upstream =
+              err instanceof WorkerHttpError && err.details && typeof err.details === 'object'
+                ? (err.details as { upstreamStatus?: number; upstreamCode?: number })
+                : {};
+            hostAuthErrorCode = errCode || 'ZOOM_ZAK_FETCH_FAILED';
+            const diagnostic = [
+              upstream.upstreamStatus !== undefined ? `HTTP ${upstream.upstreamStatus}` : '',
+              upstream.upstreamCode !== undefined ? `Zoom code ${upstream.upstreamCode}` : '',
+            ].filter(Boolean).join(', ');
+            hostAuthNotice =
+              `Zoom host ZAK request failed${diagnostic ? ` (${diagnostic})` : ''}. Verify the host user and the user:read:token:admin permission for the Get a user token endpoint.`;
+          }
         }
       }
     } else {

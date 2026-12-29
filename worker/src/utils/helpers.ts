@@ -148,7 +148,7 @@ export function assertQuizMasterOrAdminAccess(quiz: QuizEvent, actor: Authentica
   ) {
     return;
   }
-  throw new WorkerHttpError('You are not assigned as a Quiz Master for this examination.', 403);
+  throw new WorkerHttpError('You are not assigned as a Coordinator for this examination.', 403);
 }
 
 export async function listQuestionsPublic(

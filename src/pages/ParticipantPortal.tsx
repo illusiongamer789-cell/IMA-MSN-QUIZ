@@ -576,7 +576,7 @@ export function ParticipantPortal({ onExamActiveChange, onNavigate }: Participan
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-sm border border-[#0F766E]/40 bg-white px-5 py-4 text-sm dark:border-[#66D6CB]/50 dark:bg-[#172329]">
               <p className="text-[#111B20] dark:text-[#E8E8DE]">
                 <strong className="font-semibold text-[#0F766E] dark:text-[#66D6CB]">Profile setup needed:</strong>{' '}
-                Add your medical college, batch year, and mobile number so Quiz Masters can verify
+                Add your medical college, batch year, and mobile number so Coordinators can verify
                 your eligibility.
               </p>
               <button

@@ -204,7 +204,7 @@ function QuickCreateUserModal({
                 className={inputClass}
               >
                 <option value="PARTICIPANT">Participant / Member</option>
-                <option value="QUIZ_MASTER">Quiz Master</option>
+                <option value="QUIZ_MASTER">Coordinator</option>
                 {actorIsSuperAdmin && <option value="ADMIN">Admin</option>}
               </select>
             </div>

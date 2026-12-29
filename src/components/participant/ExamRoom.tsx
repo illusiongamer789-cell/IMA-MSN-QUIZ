@@ -577,7 +577,7 @@ export function ExamRoom({ initialData, onExitExam }: ExamRoomProps) {
             role="status"
             className="rounded-sm border border-amber-500/40 bg-amber-50 dark:border-amber-400/50 dark:bg-[#172329] px-4 py-4 text-center text-sm font-semibold text-amber-900 dark:text-amber-200"
           >
-            Examination is temporarily paused by the Quiz Master. Your remaining time is preserved.
+            Examination is temporarily paused by the Coordinator. Your remaining time is preserved.
           </div>
         )}
 
@@ -707,7 +707,7 @@ export function ExamRoom({ initialData, onExitExam }: ExamRoomProps) {
         <div className="mx-auto flex max-w-3xl items-center justify-between gap-3">
           {quiz.config.mode === 'SYNCHRONIZED' ? (
             <p className="type-secondary text-[#5A6870] dark:text-[#93A0A6]">
-              Live mode — question progression is controlled by the Quiz Master.
+              Live mode — question progression is controlled by the Coordinator.
             </p>
           ) : (
             <>

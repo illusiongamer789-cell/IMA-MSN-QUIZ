@@ -162,7 +162,7 @@ export function AdminDashboard({ onNavigate }: AdminDashboardProps) {
   const [qmEmail, setQmEmail] = useState('');
   const [qmPassword, setQmPassword] = useState('');
   const [qmOrg, setQmOrg] = useState('');
-  const [qmDesignation, setQmDesignation] = useState('Quiz Master');
+  const [qmDesignation, setQmDesignation] = useState('Coordinator');
   const [creatingQm, setCreatingQm] = useState(false);
 
   const loadCoreData = useCallback(async (forceRefresh = false) => {
@@ -506,7 +506,7 @@ export function AdminDashboard({ onNavigate }: AdminDashboardProps) {
     let savedEventId = existingId;
     if (existingId) {
       await updateQuizEvent(existingId, payload, user);
-      if (getEffectiveEventType(payload as unknown as QuizEvent) === 'QUIZ' && Array.isArray(payload.assignedQuizMasterIds)) {
+      if (Array.isArray(payload.assignedQuizMasterIds)) {
         await assignQuizMasters(
           existingId,
           payload.assignedQuizMasterIds as string[],
@@ -594,12 +594,12 @@ export function AdminDashboard({ onNavigate }: AdminDashboardProps) {
       setQmEmail('');
       setQmPassword('');
       setQmOrg('');
-      setBanner({ type: 'success', text: 'Quiz Master account created successfully.' });
+      setBanner({ type: 'success', text: 'Coordinator account created successfully.' });
       await loadAllData();
     } catch (err) {
       setBanner({
         type: 'error',
-        text: err instanceof ApiError || err instanceof Error ? err.message : 'Failed to create Quiz Master.',
+        text: err instanceof ApiError || err instanceof Error ? err.message : 'Failed to create Coordinator.',
       });
     } finally {
       setCreatingQm(false);
@@ -615,7 +615,7 @@ export function AdminDashboard({ onNavigate }: AdminDashboardProps) {
       await assignQuizMasters(quiz.id, nextIds, user);
       setBanner({
         type: 'success',
-        text: `Updated Quiz Master assignments for "${quiz.title}".`,
+        text: `Updated Coordinator assignments for "${quiz.title}".`,
       });
       await loadAllData();
     } catch (err) {
@@ -655,7 +655,7 @@ export function AdminDashboard({ onNavigate }: AdminDashboardProps) {
         text:
           decision === 'APPROVE'
             ? 'Results approved and published to participants.'
-            : 'Results rejected and returned to Quiz Master for review.',
+            : 'Results rejected and returned to Coordinator for review.',
       });
       await loadAllData();
     } catch (err) {
@@ -722,7 +722,7 @@ export function AdminDashboard({ onNavigate }: AdminDashboardProps) {
     { id: 'overview', label: 'Overview' },
     { id: 'users', label: `Users & Access (${totalUserCount})` },
     { id: 'events', label: 'Events & Flyers' },
-    { id: 'quiz-masters', label: 'Quiz Masters' },
+    { id: 'quiz-masters', label: 'Coordinators' },
     { id: 'registrations', label: 'Registrations' },
     { id: 'oversight', label: 'Oversight & Security' },
     ...(canManageSecurityCentre
@@ -1032,7 +1032,7 @@ export function AdminDashboard({ onNavigate }: AdminDashboardProps) {
                         </div>
                         <div>
                           <span className="text-[11px] font-medium text-[#5A6870] dark:text-[#93A0A6] block">
-                            {getEffectiveEventType(quiz) === 'QUIZ' ? 'Quiz masters' : 'Coordinators'}
+                            Coordinators
                           </span>
                           <span className="font-mono font-semibold text-[#0F766E] dark:text-[#66D6CB] tabular-nums">
                             {getEffectiveEventType(quiz) === 'QUIZ'
@@ -1131,11 +1131,11 @@ export function AdminDashboard({ onNavigate }: AdminDashboardProps) {
             <div className="flex items-center gap-2 text-[#0F766E] dark:text-[#66D6CB]">
               <UserPlus className="h-4 w-4" aria-hidden="true" />
               <h2 className="type-sub-title text-[#111B20] dark:text-[#E8E8DE]">
-                Create quiz master account
+                Create coordinator account
               </h2>
             </div>
             <p className="mt-1 text-xs leading-relaxed text-[#5A6870] dark:text-[#93A0A6]">
-              Quiz Masters can only access examinations explicitly assigned to them below.
+              Coordinators can only access events explicitly assigned to them below.
             </p>
             <form onSubmit={handleCreateQuizMaster} className="mt-4 space-y-3">
               <div>
@@ -1222,7 +1222,7 @@ export function AdminDashboard({ onNavigate }: AdminDashboardProps) {
                 disabled={creatingQm}
                 className="w-full min-h-[44px] rounded-sm bg-[#B9D96B] px-4 text-sm font-semibold text-[#111B20] hover:bg-[#66D6CB] disabled:opacity-60 transition-colors"
               >
-                {creatingQm ? 'Creating...' : 'Create quiz master'}
+                {creatingQm ? 'Creating...' : 'Create coordinator'}
               </button>
             </form>
           </div>
@@ -1231,12 +1231,12 @@ export function AdminDashboard({ onNavigate }: AdminDashboardProps) {
             <div className="rounded-sm border border-[#111B20]/15 dark:border-[#75838A]/30 bg-white dark:bg-[#172329] overflow-hidden shadow-sm">
               <div className="border-b border-[#111B20]/12 dark:border-[#75838A]/25 px-5 py-3.5">
                 <h2 className="type-sub-title text-[#111B20] dark:text-[#E8E8DE]">
-                  Registered quiz masters ({quizMasters.length})
+                  Registered coordinators ({quizMasters.length})
                 </h2>
               </div>
               {quizMasters.length === 0 ? (
                 <div className="p-6 text-sm text-[#5A6870] dark:text-[#93A0A6]">
-                  No Quiz Masters have been added yet.
+                  No Coordinators have been added yet.
                 </div>
               ) : (
                 <div className="divide-y divide-[#111B20]/10 dark:divide-[#75838A]/20">
@@ -1257,7 +1257,7 @@ export function AdminDashboard({ onNavigate }: AdminDashboardProps) {
                       <span className="font-mono text-xs text-[#0F766E] dark:text-[#66D6CB] tabular-nums">
                         Assigned to{' '}
                         {quizzes.filter((q) => q.assignedQuizMasterIds.includes(qm.id)).length}{' '}
-                        quiz(zes)
+                        event(s)
                       </span>
                     </div>
                   ))}
@@ -1269,15 +1269,15 @@ export function AdminDashboard({ onNavigate }: AdminDashboardProps) {
             <div className="rounded-sm border border-[#111B20]/15 dark:border-[#75838A]/30 bg-white dark:bg-[#172329] overflow-hidden shadow-sm">
               <div className="border-b border-[#111B20]/12 dark:border-[#75838A]/25 px-5 py-3.5">
                 <h2 className="type-sub-title text-[#111B20] dark:text-[#E8E8DE]">
-                  Event-to-quiz master assignments
+                  Event-to-coordinator assignments
                 </h2>
                 <p className="text-xs text-[#5A6870] dark:text-[#93A0A6]">
-                  Assign, reassign, or revoke Quiz Master access per event.
+                  Assign, reassign, or revoke Coordinator access per event.
                 </p>
               </div>
               {quizzes.length === 0 || quizMasters.length === 0 ? (
                 <div className="p-6 text-sm text-[#5A6870] dark:text-[#93A0A6]">
-                  Create at least one Event and one Quiz Master account to manage assignments.
+                  Create at least one Event and one Coordinator account to manage assignments.
                 </div>
               ) : (
                 <div className="divide-y divide-[#111B20]/10 dark:divide-[#75838A]/20">
@@ -1717,7 +1717,7 @@ export function AdminDashboard({ onNavigate }: AdminDashboardProps) {
           {reports.length === 0 ? (
             <EmptyState
               title="No examination reports available"
-              description="Once a Quiz Master ends an examination and prepares server-scored results, the report will appear here for Administrator review and publication."
+              description="Once a Coordinator ends an examination and prepares server-scored results, the report will appear here for Administrator review and publication."
             />
           ) : (
             <div className="space-y-5">
@@ -1918,7 +1918,7 @@ export function AdminDashboard({ onNavigate }: AdminDashboardProps) {
           {auditLogs.length === 0 ? (
             <EmptyState
               title="No administrative actions recorded yet"
-              description="Every event modification, flyer replacement, Quiz Master assignment, exam control, and result approval is immutably logged here."
+              description="Every event modification, flyer replacement, Coordinator assignment, exam control, and result approval is immutably logged here."
             />
           ) : (
             <div className="rounded-sm border border-[#111B20]/15 dark:border-[#75838A]/30 bg-white dark:bg-[#172329] overflow-hidden shadow-sm">

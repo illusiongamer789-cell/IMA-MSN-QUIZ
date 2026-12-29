@@ -342,7 +342,7 @@ export function QuestionBankSection({
                 onChange={(e) => setShared(e.target.checked)}
                 className="accent-[#0F766E] dark:accent-[#66D6CB]"
               />
-              Share with other Council Quiz Masters
+              Share with other Council Coordinators
             </label>
             <button
               type="submit"

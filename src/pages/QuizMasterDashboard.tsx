@@ -13,6 +13,7 @@ import {
   Trophy,
   XCircle,
 } from 'lucide-react';
+import { getEffectiveEventType } from '../../shared/events';
 import {
   getIntegrityPolicyForSecurityMode,
   SECURITY_MODE_PRESETS,
@@ -209,6 +210,13 @@ export function QuizMasterDashboard({ onNavigate }: QuizMasterDashboardProps) {
     void loadWorkspace();
   }, [loadWorkspace]);
 
+  useEffect(() => {
+    if (workspace && getEffectiveEventType(workspace.quiz) !== 'QUIZ' && subTab !== 'live') {
+      setSubTab('live');
+      setJoinedQuizId(null);
+    }
+  }, [workspace, subTab]);
+
   if (!user) {
     return null;
   }
@@ -218,7 +226,7 @@ export function QuizMasterDashboard({ onNavigate }: QuizMasterDashboardProps) {
       <main className="mx-auto max-w-xl flex-1 px-4 py-12">
         <div className="rounded-sm border border-rose-500/40 bg-white dark:bg-[#172329] p-6 space-y-4 shadow-sm">
           <h1 className="type-card-title uppercase text-[#111B20] dark:text-[#E8E8DE]">
-            Quiz master access required
+            Coordinator access required
           </h1>
           <p className="text-sm leading-relaxed text-[#3E4D54] dark:text-[#A6B1B6]">
             You are signed in as{' '}
@@ -398,10 +406,10 @@ export function QuizMasterDashboard({ onNavigate }: QuizMasterDashboardProps) {
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="space-y-1.5">
             <p className="type-eyebrow text-[#0F766E] dark:text-[#66D6CB]">
-              Quiz master console · {user.fullName}
+              Coordinator console · {user.fullName}
             </p>
             <h1 className="type-page-title text-[#111B20] dark:text-[#E8E8DE]">
-              Assigned examinations &amp; question authoring
+              Assigned events &amp; session controls
             </h1>
           </div>
         </div>
@@ -490,72 +498,218 @@ export function QuizMasterDashboard({ onNavigate }: QuizMasterDashboardProps) {
                 value={selectedQuizId ?? ''}
                 onChange={(e) => {
                   setSelectedQuizId(e.target.value);
+                  setSubTab('live');
                   setJoinedQuizId(null);
                 }}
                 className="mt-1 w-full max-w-xl min-h-[42px] rounded-sm border border-[#111B20]/20 dark:border-[#75838A]/35 bg-[#F4F5EF] dark:bg-[#111B20] px-3 text-sm font-semibold text-[#111B20] dark:text-[#E8E8DE] focus:border-[#0F766E] dark:focus:border-[#66D6CB] focus:outline-none"
               >
-                {assignedQuizzes.map((q) => (
-                  <option key={q.id} value={q.id}>
-                    {q.title} — [{q.status}] ({q.questionCount} Qs · {q.registrationCount} Regs)
-                  </option>
-                ))}
+                {assignedQuizzes.map((q) => {
+                  const qType = getEffectiveEventType(q);
+                  return (
+                    <option key={q.id} value={q.id}>
+                      {q.title} — [{q.status}] (
+                      {qType === 'QUIZ' ? `${q.questionCount} Qs` : qType} · {q.registrationCount} Regs)
+                    </option>
+                  );
+                })}
               </select>
             </div>
 
-            {workspace && (
-              <div className="text-xs text-[#3E4D54] dark:text-[#A6B1B6]">
-                Status:{' '}
-                <strong className="font-mono text-[#111B20] dark:text-[#E8E8DE]">{workspace.quiz.status}</strong>{' '}
-                · Readiness:{' '}
-                <strong
-                  className={`font-mono tabular-nums ${
-                    workspace.readiness.isLaunchable
-                      ? 'text-[#3F6212] dark:text-[#B9D96B]'
-                      : 'text-amber-700 dark:text-amber-400'
-                  }`}
-                >
-                  {workspace.readiness.passedMandatory}/{workspace.readiness.totalMandatory} Mandatory
-                </strong>
-              </div>
-            )}
+            {workspace && (() => {
+              const eventType = getEffectiveEventType(workspace.quiz);
+              return (
+                <div className="text-xs text-[#3E4D54] dark:text-[#A6B1B6]">
+                  Type:{' '}
+                  <strong className="font-mono text-[#111B20] dark:text-[#E8E8DE]">{eventType}</strong>{' '}
+                  · Status:{' '}
+                  <strong className="font-mono text-[#111B20] dark:text-[#E8E8DE]">{workspace.quiz.status}</strong>
+                  {eventType === 'QUIZ' && (
+                    <>
+                      {' '}· Readiness:{' '}
+                      <strong
+                        className={`font-mono tabular-nums ${
+                          workspace.readiness.isLaunchable
+                            ? 'text-[#3F6212] dark:text-[#B9D96B]'
+                            : 'text-amber-700 dark:text-amber-400'
+                        }`}
+                      >
+                        {workspace.readiness.passedMandatory}/{workspace.readiness.totalMandatory} Mandatory
+                      </strong>
+                    </>
+                  )}
+                </div>
+              );
+            })()}
           </div>
 
-          {/* Sub-Navigation with Animated Indicator */}
-          <div className="flex items-center gap-1 overflow-x-auto rounded-sm border border-[#111B20]/15 dark:border-[#75838A]/30 bg-[#EAECE4] dark:bg-[#0C1317] p-1.5">
-            {[
-              { id: 'live' as const, label: 'Live control room' },
-              { id: 'questions' as const, label: 'MCQ question editor' },
-              { id: 'config' as const, label: 'Quiz configuration' },
-              { id: 'bank' as const, label: 'Reusable question bank' },
-              { id: 'control' as const, label: 'Readiness & final results' },
-            ].map((t) => {
-              const active = subTab === t.id;
-              return (
-                <button
-                  key={t.id}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => setSubTab(t.id)}
-                  className={`relative min-h-[40px] whitespace-nowrap shrink-0 rounded-sm px-4 text-sm font-semibold transition-colors ${
-                    active
-                      ? 'text-[#111B20]'
-                      : 'text-[#3E4D54] dark:text-[#A6B1B6] hover:text-[#111B20] dark:hover:text-[#E8E8DE]'
-                  }`}
-                >
-                  {active && (
-                    <motion.span
-                      layoutId="qmSubTabIndicator"
-                      transition={{ type: 'spring', stiffness: 450, damping: 35 }}
-                      className="absolute inset-0 rounded-sm bg-[#B9D96B]"
-                    />
-                  )}
-                  <span className="relative z-10">{t.label}</span>
-                </button>
-              );
-            })}
-          </div>
+          {/* Sub-Navigation with Animated Indicator — Quiz events only */}
+          {workspace && getEffectiveEventType(workspace.quiz) === 'QUIZ' && (
+            <div className="flex items-center gap-1 overflow-x-auto rounded-sm border border-[#111B20]/15 dark:border-[#75838A]/30 bg-[#EAECE4] dark:bg-[#0C1317] p-1.5">
+              {[
+                { id: 'live' as const, label: 'Live control room' },
+                { id: 'questions' as const, label: 'MCQ question editor' },
+                { id: 'config' as const, label: 'Quiz configuration' },
+                { id: 'bank' as const, label: 'Reusable question bank' },
+                { id: 'control' as const, label: 'Readiness & final results' },
+              ].map((t) => {
+                const active = subTab === t.id;
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => setSubTab(t.id)}
+                    className={`relative min-h-[40px] whitespace-nowrap shrink-0 rounded-sm px-4 text-sm font-semibold transition-colors ${
+                      active
+                        ? 'text-[#111B20]'
+                        : 'text-[#3E4D54] dark:text-[#A6B1B6] hover:text-[#111B20] dark:hover:text-[#E8E8DE]'
+                    }`}
+                  >
+                    {active && (
+                      <motion.span
+                        layoutId="qmSubTabIndicator"
+                        transition={{ type: 'spring', stiffness: 450, damping: 35 }}
+                        className="absolute inset-0 rounded-sm bg-[#B9D96B]"
+                      />
+                    )}
+                    <span className="relative z-10">{t.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
 
           {subTab === 'live' && workspace && (() => {
+            const eventType = getEffectiveEventType(workspace.quiz);
+            const isWebinarEvent = eventType === 'WEBINAR';
+            const isOfflineEvent = eventType === 'OFFLINE';
+
+            if (isWebinarEvent) {
+              const webinarPlatform = workspace.quiz.webinarConfig?.platform ?? 'ZOOM';
+              const isEventConcluded =
+                workspace.quiz.status === 'COMPLETED' || workspace.quiz.status === 'ARCHIVED';
+              const hasActiveZoomOnEndedWebinar =
+                webinarPlatform === 'ZOOM' &&
+                (workspace.quiz.webinarConfig?.zoomMeetingStatus === 'LIVE' ||
+                  workspace.quiz.webinarConfig?.zoomMeetingStatus === 'STARTING');
+              return (
+                <div className="space-y-4">
+                  {webinarPlatform === 'ZOOM' && (!isEventConcluded || hasActiveZoomOnEndedWebinar) && (
+                    <ZoomHostControlsPanel
+                      eventId={workspace.quiz.id}
+                      eventTitle={workspace.quiz.title}
+                      hostName={user?.fullName || 'Coordinator'}
+                      startLabel="Start Webinar"
+                      registeredCount={workspace.registrations.length}
+                      isWebinar
+                      orphanedWarning={
+                        isEventConcluded && hasActiveZoomOnEndedWebinar
+                          ? 'This webinar is marked completed, but the linked Zoom meeting is still active. End it below when closing remarks are finished.'
+                          : undefined
+                      }
+                    />
+                  )}
+                  <section className="rounded-sm border border-[#111B20]/15 dark:border-[#75838A]/30 bg-white dark:bg-[#172329] p-5 sm:p-8 space-y-5 shadow-sm">
+                    <div className="space-y-2">
+                      <p className="type-eyebrow text-[#0F766E] dark:text-[#66D6CB]">
+                        Webinar session · Coordinator controls
+                      </p>
+                      <h2 className="type-section-title text-[#111B20] dark:text-[#E8E8DE]">
+                        {workspace.quiz.title}
+                      </h2>
+                      <p className="type-body type-prose text-[#3E4D54] dark:text-[#A6B1B6]">
+                        {webinarPlatform === 'ZOOM'
+                          ? 'Use the Zoom controls above to start, join as host, and end this webinar.'
+                          : webinarPlatform === 'NONE'
+                            ? 'No live streaming platform is configured for this webinar yet.'
+                            : `This webinar is configured to stream via ${formatEnumLabel(webinarPlatform)}.`}
+                      </p>
+                    </div>
+                    <div className="grid grid-cols-2 gap-px rounded-sm border border-[#111B20]/15 dark:border-[#75838A]/30 bg-[#111B20]/12 dark:bg-[#75838A]/25 sm:grid-cols-3 text-xs">
+                      <div className="bg-[#F4F5EF] dark:bg-[#111B20] p-4">
+                        <span className="block text-[11px] font-medium text-[#5A6870] dark:text-[#93A0A6]">
+                          Platform
+                        </span>
+                        <span className="mt-1 block font-mono text-xs font-semibold text-[#111B20] dark:text-[#E8E8DE]">
+                          {formatEnumLabel(webinarPlatform)}
+                        </span>
+                      </div>
+                      <div className="bg-[#F4F5EF] dark:bg-[#111B20] p-4">
+                        <span className="block text-[11px] font-medium text-[#5A6870] dark:text-[#93A0A6]">
+                          Registered
+                        </span>
+                        <span className="mt-1 block type-stat text-xl text-[#111B20] dark:text-[#E8E8DE]">
+                          {workspace.registrations.length}
+                        </span>
+                      </div>
+                      <div className="bg-[#F4F5EF] dark:bg-[#111B20] p-4">
+                        <span className="block text-[11px] font-medium text-[#5A6870] dark:text-[#93A0A6]">
+                          Status
+                        </span>
+                        <span className="mt-1 block font-mono text-xs font-semibold text-[#0F766E] dark:text-[#66D6CB]">
+                          {workspace.quiz.status}
+                        </span>
+                      </div>
+                    </div>
+                    {workspace.quiz.webinarConfig?.zoomParticipantInstructions && (
+                      <p className="rounded-sm border border-[#111B20]/12 dark:border-[#75838A]/25 bg-[#F4F5EF] dark:bg-[#111B20] px-4 py-3 text-xs text-[#3E4D54] dark:text-[#A6B1B6]">
+                        <strong className="text-[#111B20] dark:text-[#E8E8DE]">
+                          Participant instructions:{' '}
+                        </strong>
+                        {workspace.quiz.webinarConfig.zoomParticipantInstructions}
+                      </p>
+                    )}
+                  </section>
+                </div>
+              );
+            }
+
+            if (isOfflineEvent) {
+              return (
+                <section className="rounded-sm border border-[#111B20]/15 dark:border-[#75838A]/30 bg-white dark:bg-[#172329] p-5 sm:p-8 space-y-5 shadow-sm">
+                  <div className="space-y-2">
+                    <p className="type-eyebrow text-[#0F766E] dark:text-[#66D6CB]">
+                      Offline event · Coordinator overview
+                    </p>
+                    <h2 className="type-section-title text-[#111B20] dark:text-[#E8E8DE]">
+                      {workspace.quiz.title}
+                    </h2>
+                    <p className="type-body type-prose text-[#3E4D54] dark:text-[#A6B1B6]">
+                      This is an in-person event. Quiz and Zoom live controls are not applicable.
+                    </p>
+                  </div>
+                  <div className="grid grid-cols-2 gap-px rounded-sm border border-[#111B20]/15 dark:border-[#75838A]/30 bg-[#111B20]/12 dark:bg-[#75838A]/25 sm:grid-cols-3 text-xs">
+                    <div className="bg-[#F4F5EF] dark:bg-[#111B20] p-4">
+                      <span className="block text-[11px] font-medium text-[#5A6870] dark:text-[#93A0A6]">
+                        Registered
+                      </span>
+                      <span className="mt-1 block type-stat text-xl text-[#111B20] dark:text-[#E8E8DE]">
+                        {workspace.registrations.length}
+                      </span>
+                    </div>
+                    <div className="bg-[#F4F5EF] dark:bg-[#111B20] p-4">
+                      <span className="block text-[11px] font-medium text-[#5A6870] dark:text-[#93A0A6]">
+                        Status
+                      </span>
+                      <span className="mt-1 block font-mono text-xs font-semibold text-[#0F766E] dark:text-[#66D6CB]">
+                        {workspace.quiz.status}
+                      </span>
+                    </div>
+                    {workspace.quiz.offlineConfig?.venueName && (
+                      <div className="bg-[#F4F5EF] dark:bg-[#111B20] p-4">
+                        <span className="block text-[11px] font-medium text-[#5A6870] dark:text-[#93A0A6]">
+                          Venue
+                        </span>
+                        <span className="mt-1 block text-xs font-semibold text-[#111B20] dark:text-[#E8E8DE]">
+                          {workspace.quiz.offlineConfig.venueName}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                </section>
+              );
+            }
+
             const isQuizCompleted =
               workspace.quiz.status === 'COMPLETED' || workspace.quiz.status === 'ARCHIVED';
             const isQuizRunning =
@@ -573,7 +727,7 @@ export function QuizMasterDashboard({ onNavigate }: QuizMasterDashboardProps) {
                     <ZoomHostControlsPanel
                       eventId={workspace.quiz.id}
                       eventTitle={workspace.quiz.title}
-                      hostName={user?.fullName || 'Quiz Master'}
+                      hostName={user?.fullName || 'Coordinator'}
                       registeredCount={workspace.registrations.length}
                       liveQuizStatus={workspace.quiz.status}
                       orphanedWarning="This quiz has ended, but the linked Zoom meeting is still active. End it below when you finish closing remarks so the session is not left running."
@@ -667,7 +821,7 @@ export function QuizMasterDashboard({ onNavigate }: QuizMasterDashboardProps) {
                     <ZoomHostControlsPanel
                       eventId={workspace.quiz.id}
                       eventTitle={workspace.quiz.title}
-                      hostName={user?.fullName || 'Quiz Master'}
+                      hostName={user?.fullName || 'Coordinator'}
                       startLabel="Start Live Session"
                       registeredCount={workspace.registrations.length}
                       liveQuizStatus={workspace.quiz.status}
@@ -678,7 +832,7 @@ export function QuizMasterDashboard({ onNavigate }: QuizMasterDashboardProps) {
                       <p className="type-eyebrow text-[#0F766E] dark:text-[#66D6CB]">
                         {isQuizRunning
                           ? 'Quiz currently in progress · Host lobby'
-                          : 'Quiz master lobby'}
+                          : 'Coordinator lobby'}
                       </p>
                       <h2 className="type-section-title text-[#111B20] dark:text-[#E8E8DE]">
                         {workspace.quiz.title}
@@ -763,7 +917,7 @@ export function QuizMasterDashboard({ onNavigate }: QuizMasterDashboardProps) {
                   <ZoomHostControlsPanel
                     eventId={workspace.quiz.id}
                     eventTitle={workspace.quiz.title}
-                    hostName={user?.fullName || 'Quiz Master'}
+                    hostName={user?.fullName || 'Coordinator'}
                     startLabel="Start Live Session"
                     registeredCount={workspace.registrations.length}
                     liveQuizStatus={workspace.quiz.status}
@@ -784,7 +938,7 @@ export function QuizMasterDashboard({ onNavigate }: QuizMasterDashboardProps) {
             );
           })()}
 
-          {subTab === 'config' && workspace && (
+          {subTab === 'config' && workspace && getEffectiveEventType(workspace.quiz) === 'QUIZ' && (
             <form
               onSubmit={handleSaveConfig}
               className="rounded-sm border border-[#111B20]/15 dark:border-[#75838A]/30 bg-white dark:bg-[#172329] p-6 space-y-6 shadow-sm"
@@ -1272,7 +1426,7 @@ export function QuizMasterDashboard({ onNavigate }: QuizMasterDashboardProps) {
             </form>
           )}
 
-          {subTab === 'questions' && workspace && (
+          {subTab === 'questions' && workspace && getEffectiveEventType(workspace.quiz) === 'QUIZ' && (
             <QuestionEditorSection
               quiz={workspace.quiz}
               questions={workspace.questions}
@@ -1291,7 +1445,7 @@ export function QuizMasterDashboard({ onNavigate }: QuizMasterDashboardProps) {
             />
           )}
 
-          {subTab === 'bank' && (
+          {subTab === 'bank' && workspace && getEffectiveEventType(workspace.quiz) === 'QUIZ' && (
             <QuestionBankSection
               activeQuizId={workspace?.quiz.id ?? null}
               activeQuizTitle={workspace?.quiz.title}
@@ -1302,7 +1456,7 @@ export function QuizMasterDashboard({ onNavigate }: QuizMasterDashboardProps) {
             />
           )}
 
-          {subTab === 'control' && workspace && (
+          {subTab === 'control' && workspace && getEffectiveEventType(workspace.quiz) === 'QUIZ' && (
             <div className="space-y-6">
               <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
                 <section className="rounded-sm border border-[#111B20]/15 dark:border-[#75838A]/30 bg-white dark:bg-[#172329] p-5 space-y-4 shadow-sm">

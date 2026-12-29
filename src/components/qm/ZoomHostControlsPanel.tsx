@@ -17,6 +17,8 @@ interface ZoomHostControlsPanelProps {
   startLabel?: string;
   registeredCount?: number;
   liveQuizStatus?: string;
+  /** When true, hides quiz-specific notices in Zoom status/end messages. */
+  isWebinar?: boolean;
   /** Shows an alert when the quiz ended while Zoom is still LIVE. */
   orphanedWarning?: string;
 }
@@ -33,6 +35,7 @@ export const ZoomHostControlsPanel = React.memo(function ZoomHostControlsPanel({
   startLabel = 'Start Live Stream',
   registeredCount,
   liveQuizStatus,
+  isWebinar = false,
   orphanedWarning,
 }: ZoomHostControlsPanelProps) {
   const [status, setStatus] = useState<ZoomEventStatusResponse | null>(null);
@@ -53,12 +56,14 @@ export const ZoomHostControlsPanel = React.memo(function ZoomHostControlsPanel({
       setError(
         err instanceof Error
           ? err.message
-          : 'Unable to check Zoom status. Quiz controls remain unaffected.'
+          : isWebinar
+            ? 'Unable to check Zoom status. Please try again.'
+            : 'Unable to check Zoom status. Quiz controls remain unaffected.'
       );
     } finally {
       setLoading(false);
     }
-  }, [eventId]);
+  }, [eventId, isWebinar]);
 
   useEffect(() => {
     void loadStatus();
@@ -98,7 +103,11 @@ export const ZoomHostControlsPanel = React.memo(function ZoomHostControlsPanel({
       await endEventZoomSession(eventId);
       setActiveHostJoin(null);
       setConfirmEndOpen(false);
-      setNotice('Zoom session ended. The quiz session, timer, and responses were not changed.');
+      setNotice(
+        isWebinar
+          ? 'Zoom session ended for all participants.'
+          : 'Zoom session ended. The quiz session, timer, and responses were not changed.'
+      );
       await loadStatus();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to end Zoom session.');
@@ -204,7 +213,7 @@ export const ZoomHostControlsPanel = React.memo(function ZoomHostControlsPanel({
           <span>
             <strong>Host authorization not verified:</strong>{' '}
             {activeHostJoin.hostAuthNotice ??
-              'A host ZAK token could not be issued. Verify user:read:zak:admin and ZOOM_DEFAULT_HOST_USER_ID before relying on host controls.'}
+              'A host ZAK token could not be issued. Verify user:read:token:admin and ZOOM_DEFAULT_HOST_USER_ID before relying on host controls.'}
             {activeHostJoin.hostAuthErrorCode ? (
               <span className="ml-1 font-mono text-[10px] opacity-80">
                 ({activeHostJoin.hostAuthErrorCode})
@@ -233,7 +242,11 @@ export const ZoomHostControlsPanel = React.memo(function ZoomHostControlsPanel({
           aria-label="Confirm End Zoom Session"
           className="flex flex-wrap items-center justify-between gap-2 rounded-sm border border-rose-500/40 bg-rose-50 dark:bg-rose-950/30 px-3 py-2.5 text-xs text-rose-900 dark:text-rose-200"
         >
-          <span>End the Zoom meeting for everyone? Ending Zoom will not end or pause the quiz.</span>
+          <span>
+            {isWebinar
+              ? 'End the Zoom webinar for everyone?'
+              : 'End the Zoom meeting for everyone? Ending Zoom will not end or pause the quiz.'}
+          </span>
           <div className="flex items-center gap-2">
             <button
               type="button"
@@ -285,7 +298,7 @@ export const ZoomHostControlsPanel = React.memo(function ZoomHostControlsPanel({
             mode: 'MEETING_SDK',
             meetingNumber: activeHostJoin.meetingNumber,
             passcode: activeHostJoin.password,
-            userName: status?.zoomHostDisplayName || hostName || 'Quiz Master Host',
+            userName: status?.zoomHostDisplayName || hostName || 'Coordinator Host',
             initialHostAuth: {
               signature: activeHostJoin.signature,
               clientId: activeHostJoin.clientId,

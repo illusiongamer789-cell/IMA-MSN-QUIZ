@@ -258,7 +258,7 @@ export function LoginPage({ onNavigate }: LoginPageProps) {
                 </h2>
                 <p className="type-secondary text-[#E8E8DE]/82">
                   Sign in once with Google or your institutional email. Your verified role opens
-                  your Participant Arena, Quiz Master Control Room, or Admin Console directly.
+                  your Participant Arena, Coordinator Control Room, or Admin Console directly.
                 </p>
               </div>
 

@@ -354,7 +354,7 @@ test('3 violations kick player, block answers, allow appeal/approval/rejection, 
         body: { decision: 'APPROVED' },
         now: now + 33_000,
       }),
-    /access|admin|quiz master/i
+    /access|admin|coordinator/i
   );
   await assert.rejects(
     () =>

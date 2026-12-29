@@ -63,7 +63,7 @@ export const EVENT_TYPE_OPTIONS: ReadonlyArray<{
 ];
 
 export const COORDINATOR_ROLE_LABELS: Record<EventCoordinatorRole, string> = {
-  QUIZ_MASTER: 'Quiz Master',
+  QUIZ_MASTER: 'Coordinator',
   QUIZ_COORDINATOR: 'Quiz Coordinator',
   WEBINAR_HOST: 'Webinar Host',
   WEBINAR_SPEAKER: 'Webinar Speaker',

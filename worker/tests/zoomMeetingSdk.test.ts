@@ -1064,7 +1064,7 @@ test('Master Task: QUIZ Zoom URL linking, live replace/remove guard, mandatory s
   assert.equal(startFailBody.details?.code, 'ZOOM_MANDATORY_NOT_CONFIGURED');
 });
 
-test('host ZAK 403/404 diagnostics expose user:read:zak:admin guidance without leaking secrets', async () => {
+test('host ZAK 403/404 diagnostics expose user:read:token:admin guidance without leaking secrets', async () => {
   resetZoomRateLimitsForTests();
   resetZoomTokenCacheForTests();
   const nowMs = Date.now();
@@ -1118,7 +1118,7 @@ test('host ZAK 403/404 diagnostics expose user:read:zak:admin guidance without l
       nowFn: () => nowMs,
     });
 
-  // Case 1: ZAK 403 -> missing user:read:zak:admin scope
+  // Case 1: ZAK 403 -> missing user:read:token:admin scope
   const handler403 = makeHandler(403);
   const res403 = await handler403(
     new Request(`https://api.imamsn.org/api/events/${ev1.id}/zoom/start`, {
@@ -1142,7 +1142,7 @@ test('host ZAK 403/404 diagnostics expose user:read:zak:admin guidance without l
   assert.equal(body403.hostAuthorized, false);
   assert.equal(body403.zak, undefined);
   assert.equal(body403.hostAuthErrorCode, 'ZOOM_ZAK_SCOPE_MISSING');
-  assert.match(body403.hostAuthNotice ?? '', /user:read:zak:admin/);
+  assert.match(body403.hostAuthNotice ?? '', /user:read:token:admin/);
   assert.equal(JSON.stringify(body403).includes('raw_upstream_secret_body'), false);
   assert.equal(JSON.stringify(body403).includes('s2s_tok_secret'), false);
 
@@ -1391,6 +1391,123 @@ test('optional QUIZ without Zoom config starts live normally while WEBINAR role 
   const decodedPayload = decodeJwtPart<{ role: number; mn: string }>(webSigBody.signature.split('.')[1]);
   assert.equal(decodedPayload.role, 0);
   assert.equal(decodedPayload.mn, '89999999999');
+});
+
+test('zoom-signature resolves meeting host_id instead of falling back to defaultHostUserId when zoomHostUserId is missing', async () => {
+  resetZoomRateLimitsForTests();
+  resetZoomTokenCacheForTests();
+  const nowMs = Date.now();
+  const nowSec = Math.floor(nowMs / 1000);
+  const { privateKey, resolvePublicKey } = await createEphemeralRsaKeys();
+  const { store, ev1 } = seedZoomFixture(nowMs);
+  const qmToken = await mintFirebaseToken(privateKey, 'qm_assigned', 'qm@imamsn.org', nowSec);
+
+  store.seedDoc(`event_private/${ev1.id}`, {
+    eventId: ev1.id,
+    zoomMeetingNumber: '81234567890',
+    zoomMeetingStatus: 'SCHEDULED',
+    updatedAt: nowMs,
+  } as unknown as Record<string, unknown>);
+
+  // Case 1: Meeting details omit host_id -> ZOOM_HOST_ID_UNRESOLVED, never calls defaultHostUserId ZAK
+  const calledUrls1: string[] = [];
+  const handlerUnresolved = createWorkerFetchHandler({
+    envOverride: FULL_ZOOM_ENV,
+    storeFactory: () => store,
+    resolvePublicKey,
+    fetchFn: async (input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      calledUrls1.push(url);
+      if (url.includes('/oauth/token')) {
+        return new Response(JSON.stringify({ access_token: 's2s_tok_sig', expires_in: 3600 }), {
+          status: 200,
+        });
+      }
+      if (url.includes('/meetings/81234567890')) {
+        return new Response(JSON.stringify({ id: 81234567890, topic: ev1.title }), { status: 200 });
+      }
+      return new Response('{}', { status: 200 });
+    },
+    nowFn: () => nowMs,
+  });
+
+  const resUnresolved = await handlerUnresolved(
+    new Request(`https://api.imamsn.org/api/live/${ev1.id}/zoom-signature`, {
+      method: 'POST',
+      headers: {
+        Origin: ALLOWED_ORIGIN,
+        Authorization: `Bearer ${qmToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ mode: 'MEETING_SDK', role: 1, includeZak: true }),
+    }),
+    FULL_ZOOM_ENV
+  );
+  assert.equal(resUnresolved.status, 200);
+  const bodyUnresolved = (await resUnresolved.json()) as {
+    hostAuthorized?: boolean;
+    hostAuthErrorCode?: string;
+    zak?: string;
+  };
+  assert.equal(bodyUnresolved.hostAuthorized, false);
+  assert.equal(bodyUnresolved.hostAuthErrorCode, 'ZOOM_HOST_ID_UNRESOLVED');
+  assert.equal(bodyUnresolved.zak, undefined);
+  assert.equal(calledUrls1.some((u) => u.includes('/token?type=zak')), false);
+
+  // Case 2: Meeting details return real host_id -> persists it and requests ZAK for real host_id
+  resetZoomRateLimitsForTests();
+  const calledUrls2: string[] = [];
+  const handlerResolved = createWorkerFetchHandler({
+    envOverride: FULL_ZOOM_ENV,
+    storeFactory: () => store,
+    resolvePublicKey,
+    fetchFn: async (input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      calledUrls2.push(url);
+      if (url.includes('/oauth/token')) {
+        return new Response(JSON.stringify({ access_token: 's2s_tok_sig', expires_in: 3600 }), {
+          status: 200,
+        });
+      }
+      if (url.includes('/meetings/81234567890')) {
+        return new Response(
+          JSON.stringify({ id: 81234567890, topic: ev1.title, host_id: 'actual_host_99' }),
+          { status: 200 }
+        );
+      }
+      if (url.includes('/users/actual_host_99/token?type=zak')) {
+        return new Response(JSON.stringify({ token: 'zak_actual_host_99' }), { status: 200 });
+      }
+      return new Response('{}', { status: 500 });
+    },
+    nowFn: () => nowMs,
+  });
+
+  const resResolved = await handlerResolved(
+    new Request(`https://api.imamsn.org/api/live/${ev1.id}/zoom-signature`, {
+      method: 'POST',
+      headers: {
+        Origin: ALLOWED_ORIGIN,
+        Authorization: `Bearer ${qmToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ mode: 'MEETING_SDK', role: 1, includeZak: true }),
+    }),
+    FULL_ZOOM_ENV
+  );
+  assert.equal(resResolved.status, 200);
+  const bodyResolved = (await resResolved.json()) as {
+    hostAuthorized?: boolean;
+    zak?: string;
+  };
+  assert.equal(bodyResolved.hostAuthorized, true);
+  assert.equal(bodyResolved.zak, 'zak_actual_host_99');
+  assert.equal(
+    calledUrls2.some((u) => u.includes('/users/actual_host_99/token?type=zak')),
+    true
+  );
+  const updatedPriv = store.rawGet<EventPrivateRecord>(`event_private/${ev1.id}`);
+  assert.equal(updatedPriv?.zoomHostUserId, 'actual_host_99');
 });
 
 

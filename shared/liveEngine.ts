@@ -204,10 +204,10 @@ export function validateLiveSubmissionWindow(params: {
   const { liveState, questionId, now, networkGraceMs = 1500 } = params;
 
   if (liveState.status === 'WAITING') {
-    return { allowed: false, reason: 'The Quiz Master has not started the live quiz yet.' };
+    return { allowed: false, reason: 'The Coordinator has not started the live quiz yet.' };
   }
   if (liveState.status === 'PAUSED') {
-    return { allowed: false, reason: 'The live quiz is currently paused by the Quiz Master.' };
+    return { allowed: false, reason: 'The live quiz is currently paused by the Coordinator.' };
   }
   if (liveState.status === 'ENDED' || liveState.stage === 'SESSION_ENDED') {
     return { allowed: false, reason: 'This live quiz session has already ended.' };
@@ -227,7 +227,7 @@ export function validateLiveSubmissionWindow(params: {
   if (liveState.timerStatus === 'PAUSED') {
     return {
       allowed: false,
-      reason: 'The question timer is currently paused by the Quiz Master.',
+      reason: 'The question timer is currently paused by the Coordinator.',
     };
   }
   if (

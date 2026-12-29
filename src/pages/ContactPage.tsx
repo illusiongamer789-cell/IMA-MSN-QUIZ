@@ -304,7 +304,7 @@ export function ContactPage({ onNavigate }: ContactPageProps) {
               <p className="font-semibold">Removed from an active quiz for 3 violations?</p>
               <p>
                 For fastest reinstatement during a live quiz, use the Appeal button shown right on
-                your exam removal screen so the Quiz Master &amp; Admin can review it immediately.
+                your exam removal screen so the Coordinator &amp; Admin can review it immediately.
               </p>
             </div>
           </div>

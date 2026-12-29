@@ -343,7 +343,7 @@ export function EventFormModal({
                 ? `${u.adminStateScope} Admin`
                 : 'National Council Admin'
               : u?.role === 'QUIZ_MASTER'
-                ? 'Quiz Master'
+                ? 'Coordinator'
                 : defaultDesignation),
           ...(u?.state ? { state: u.state } : existingDir?.state ? { state: existingDir.state } : {}),
           ...(u?.college ? { college: u.college } : existingDir?.college ? { college: existingDir.college } : {}),
@@ -352,7 +352,7 @@ export function EventFormModal({
     };
 
     if (eventType === 'QUIZ') {
-      pushRole(assignedQuizMasterIds, 'QUIZ_MASTER', 'Quiz Master');
+      pushRole(assignedQuizMasterIds, 'QUIZ_MASTER', 'Coordinator');
       pushRole(quizCoordinatorIds, 'QUIZ_COORDINATOR', 'Quiz Coordinator');
     } else if (eventType === 'WEBINAR') {
       pushRole(webinarHostIds, 'WEBINAR_HOST', 'Webinar Host');
@@ -527,7 +527,10 @@ export function EventFormModal({
           status: overrideStatus ?? status,
           securityMode,
           ...(eventType === 'QUIZ' ? { readingTimeSeconds } : {}),
-          assignedQuizMasterIds: eventType === 'QUIZ' ? assignedQuizMasterIds : [],
+          assignedQuizMasterIds:
+            eventType === 'QUIZ' || eventType === 'WEBINAR'
+              ? assignedQuizMasterIds
+              : initialQuiz?.assignedQuizMasterIds ?? [],
           quizCoordinatorIds: eventType === 'QUIZ' ? quizCoordinatorIds : [],
           coordinatorDirectory: buildCoordinatorDirectory(),
           ...(isStreamEligible
@@ -821,15 +824,15 @@ export function EventFormModal({
               <div className="grid grid-cols-1 gap-3 sm:gap-4 sm:grid-cols-2">
                 <UserSearchMultiSelect
                   id="ev-quiz-masters"
-                  label="Assign Quiz Master(s)"
-                  placeholder="Search Quiz Masters..."
+                  label="Assign Coordinator(s)"
+                  placeholder="Search Coordinators..."
                   candidates={levelQuizMasters}
                   allKnownUsers={allKnownUsers}
                   selectedIds={assignedQuizMasterIds}
                   defaultNewUserRole="QUIZ_MASTER"
                   defaultState={competitionScope === 'STATE_LEVEL' ? stateScope : ''}
                   defaultCollege={competitionScope === 'INTERCOLLEGE' ? collegeScope : ''}
-                  defaultDesignation="Quiz Master"
+                  defaultDesignation="Coordinator"
                   currentUser={currentUser}
                   onToggle={(id) => toggleId(setAssignedQuizMasterIds, id)}
                   onUserCreated={handleCreatedUser}
@@ -1113,7 +1116,7 @@ export function EventFormModal({
                         type="text"
                         value={zoomHostDisplayName}
                         onChange={(e) => setZoomHostDisplayName(e.target.value)}
-                        placeholder="e.g. IMA MSN Quiz Master"
+                        placeholder="e.g. IMA MSN Coordinator"
                         className={inputClass}
                       />
                     </div>

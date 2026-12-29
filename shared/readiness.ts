@@ -103,11 +103,11 @@ export function evaluateExamReadiness(
   const hasQuizMaster = quiz.assignedQuizMasterIds.length >= 1;
   checks.push({
     key: 'assigned_qm',
-    label: 'Authorized Quiz Master assigned',
+    label: 'Authorized Coordinator assigned',
     passed: hasQuizMaster,
     detail: hasQuizMaster
-      ? `${quiz.assignedQuizMasterIds.length} Quiz Master(s) assigned to manage this examination.`
-      : 'Administrator must assign at least one Quiz Master.',
+      ? `${quiz.assignedQuizMasterIds.length} Coordinator(s) assigned to manage this examination.`
+      : 'Administrator must assign at least one Coordinator.',
     mandatory: true,
   });
 

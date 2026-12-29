@@ -359,7 +359,7 @@ export function DocsPage({ embedded = false }: DocsPageProps) {
             <strong className="text-amber-950 dark:text-amber-200">Explicit Non-Claims:</strong> This web application does not claim to detect or
             block OS screenshots, hardware screen recordings, Android floating chat heads,
             third-party app overlays, or OS shortcuts. All logged events are presented to
-            Administrators and Quiz Masters as structured evidence for human review — never
+            Administrators and Coordinators as structured evidence for human review — never
             automatic proof of cheating.
           </p>
         </div>

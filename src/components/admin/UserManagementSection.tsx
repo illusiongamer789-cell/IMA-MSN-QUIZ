@@ -365,7 +365,7 @@ export function UserManagementSection({
         {[
           { label: 'Total accounts', value: counts.total, text: 'text-[#111B20] dark:text-[#E8E8DE]' },
           { label: 'Administrators', value: counts.admins, text: 'text-[#3F6212] dark:text-[#B9D96B]' },
-          { label: 'Quiz masters', value: counts.quizMasters, text: 'text-[#0F766E] dark:text-[#66D6CB]' },
+          { label: 'Coordinators', value: counts.quizMasters, text: 'text-[#0F766E] dark:text-[#66D6CB]' },
           { label: 'Participants', value: counts.participants, text: 'text-[#111B20] dark:text-[#E8E8DE]' },
           { label: 'Banned accounts', value: counts.banned, text: 'text-rose-600 dark:text-rose-400' },
         ].map((item) => (
@@ -405,7 +405,7 @@ export function UserManagementSection({
           >
             <option value="ALL">All Roles</option>
             <option value="ADMIN">Administrators</option>
-            <option value="QUIZ_MASTER">Quiz Masters</option>
+            <option value="QUIZ_MASTER">Coordinators</option>
             <option value="PARTICIPANT">Participants</option>
           </select>
 
@@ -932,7 +932,7 @@ export function UserManagementSection({
                       className={inputClass}
                     >
                       <option value="ADMIN">Administrator</option>
-                      <option value="QUIZ_MASTER">Quiz Master</option>
+                      <option value="QUIZ_MASTER">Coordinator</option>
                       <option value="PARTICIPANT">Participant</option>
                     </select>
                   </div>

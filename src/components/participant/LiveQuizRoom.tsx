@@ -233,7 +233,7 @@ export function LiveQuizRoom({
               isHostView={false}
               highlightParticipantId={activeData.participantId}
               myEntry={activeData.myLeaderboardEntry}
-              subtitle="Live standings shared by the Quiz Master (subject to final Administrator approval)"
+              subtitle="Live standings shared by the Coordinator (subject to final Administrator approval)"
             />
           )}
 
@@ -254,7 +254,7 @@ export function LiveQuizRoom({
                 Live quiz session completed
               </h1>
               <p className="type-body text-[#3E4D54] dark:text-[#E8E8DE]/80">
-                The Quiz Master has ended <strong className="font-semibold text-[#111B20] dark:text-[#E8E8DE]">{quiz.title}</strong>. All your submitted answers
+                The Coordinator has ended <strong className="font-semibold text-[#111B20] dark:text-[#E8E8DE]">{quiz.title}</strong>. All your submitted answers
                 have been securely recorded.
               </p>
             </div>
@@ -535,7 +535,7 @@ export function LiveQuizRoom({
               exit={{ opacity: 0, y: -8 }}
               className="rounded-sm border border-[#3F6212] dark:border-[#B9D96B] bg-[#B9D96B]/20 dark:bg-[#172329] px-5 py-3 text-center font-sans text-sm font-semibold text-[#3F6212] dark:text-[#B9D96B]"
             >
-              Broadcast live — Quiz Master has released Question 01
+              Broadcast live — Coordinator has released Question 01
             </motion.div>
           )}
         </AnimatePresence>
@@ -587,7 +587,7 @@ export function LiveQuizRoom({
             role="status"
             className="rounded-sm border border-amber-500/40 bg-amber-50 dark:border-amber-400/50 dark:bg-[#172329] px-5 py-4 text-center text-sm font-semibold text-amber-900 dark:text-amber-200"
           >
-            Live quiz temporarily paused by the Quiz Master. Please remain on this screen — your
+            Live quiz temporarily paused by the Coordinator. Please remain on this screen — your
             session will resume automatically.
           </div>
         )}
@@ -602,7 +602,7 @@ export function LiveQuizRoom({
             isHostView={false}
             highlightParticipantId={activeData.participantId}
             myEntry={activeData.myLeaderboardEntry}
-            subtitle="Shared live by the Quiz Master — updates automatically without refreshing"
+            subtitle="Shared live by the Coordinator — updates automatically without refreshing"
           />
         ) : liveState.stage === 'WAITING_ROOM' || !currentQuestion ? (
           /* VIEW B: PRE-QUIZ WAITING ROOM */
@@ -629,8 +629,8 @@ export function LiveQuizRoom({
                 <span className="type-meta text-[#5A6870] dark:text-[#93A0A6] block">Session status</span>
                 <span className="text-sm font-semibold text-[#3F6212] dark:text-[#B9D96B]">
                   {liveState.status === 'LIVE'
-                    ? 'Quiz Master has started session'
-                    : 'Waiting for Quiz Master to start'}
+                    ? 'Coordinator has started session'
+                    : 'Waiting for Coordinator to start'}
                 </span>
               </div>
               <div>
@@ -659,7 +659,7 @@ export function LiveQuizRoom({
                 </h2>
               </div>
               <p className="mx-auto max-w-md type-secondary leading-relaxed text-[#3E4D54] dark:text-[#E8E8DE]/80">
-                Stay on this screen. Questions are controlled live by the Quiz Master and will
+                Stay on this screen. Questions are controlled live by the Coordinator and will
                 appear automatically the moment they are released.
               </p>
             </div>
@@ -881,7 +881,7 @@ export function LiveQuizRoom({
                 )}
 
                 <p className="text-center type-secondary text-[#5A6870] dark:text-[#93A0A6]">
-                  Waiting for the Quiz Master to release the next question...
+                  Waiting for the Coordinator to release the next question...
                 </p>
               </div>
             ) : hasSubmittedCurrent ? (
@@ -895,7 +895,7 @@ export function LiveQuizRoom({
                 </div>
                 <p className="type-secondary text-[#3E4D54] dark:text-[#E8E8DE]/80">
                   Recorded on server ({(myCurrentResponse!.responseTimeMs / 1000).toFixed(1)}s).
-                  Standing by for the Quiz Master to lock responses or advance...
+                  Standing by for the Coordinator to lock responses or advance...
                 </p>
               </div>
             ) : isReadingPhase ? null : liveState.responsesLocked || remainingMs === 0 ? (
@@ -904,7 +904,7 @@ export function LiveQuizRoom({
                 className="flex items-center justify-center gap-2 rounded-sm border border-amber-500/40 bg-amber-50 dark:border-amber-400/50 dark:bg-[#111B20] px-4 py-3.5 text-sm font-semibold text-amber-900 dark:text-amber-200"
               >
                 <Lock className="h-4 w-4 text-amber-700 dark:text-amber-300" aria-hidden="true" />
-                <span>Responses locked for this question. Waiting for the Quiz Master...</span>
+                <span>Responses locked for this question. Waiting for the Coordinator...</span>
               </div>
             ) : null}
           </motion.section>

@@ -124,7 +124,7 @@ export function ViolationModal({
               </p>
               <p className="text-[#3E4D54] dark:text-[#E8E8DE]/80">
                 {appeal.resolutionNote ||
-                  'The Quiz Master or Administrator did not approve reinstatement for this session.'}
+                  'The Coordinator or Administrator did not approve reinstatement for this session.'}
               </p>
             </div>
           ) : (
@@ -133,7 +133,7 @@ export function ViolationModal({
                 htmlFor="appeal-reason-input"
                 className="block text-xs font-semibold text-[#111B20] dark:text-[#E8E8DE]"
               >
-                Appeal to Quiz Master &amp; Admin
+                Appeal to Coordinator &amp; Admin
               </label>
               <textarea
                 id="appeal-reason-input"
@@ -155,7 +155,7 @@ export function ViolationModal({
                   role="status"
                   className="rounded-sm border border-[#0F766E]/40 bg-[#0F766E]/10 dark:border-[#66D6CB]/40 dark:bg-[#66D6CB]/10 px-3.5 py-2.5 text-xs font-medium text-[#0F766E] dark:text-[#66D6CB]"
                 >
-                  Your appeal is pending review by the Quiz Master &amp; Admin. This screen will
+                  Your appeal is pending review by the Coordinator &amp; Admin. This screen will
                   unlock automatically if approved.
                 </div>
               )}

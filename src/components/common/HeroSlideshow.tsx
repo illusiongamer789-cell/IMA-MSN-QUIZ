@@ -24,7 +24,7 @@ const HERO_SLIDES: SlideItem[] = [
     kicker: 'National Council Finale Stage',
     title: 'One Host. One Clock. Every Campus Synced.',
     caption:
-      'Questions release simultaneously across every participant device as the Quiz Master advances rounds live.',
+      'Questions release simultaneously across every participant device as the Coordinator advances rounds live.',
   },
   {
     id: 'buzzer',
