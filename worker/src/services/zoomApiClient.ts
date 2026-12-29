@@ -471,7 +471,7 @@ export async function getZoomHostZakToken(params: {
     if (err instanceof WorkerHttpError) {
       const details =
         err.details && typeof err.details === 'object'
-          ? (err.details as { upstreamStatus?: number; code?: string })
+          ? (err.details as { upstreamStatus?: number; upstreamCode?: number; code?: string })
           : undefined;
       const upstreamStatus = details?.upstreamStatus;
       if (upstreamStatus === 403 || details?.code === 'ZOOM_ZAK_SCOPE_MISSING') {
