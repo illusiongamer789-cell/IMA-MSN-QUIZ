@@ -42,7 +42,6 @@ export interface ExamStartResponse {
     id: string;
     title: string;
     status: string;
-    instructions: string;
     config: unknown;
   };
   session: QuizSessionRecord;
@@ -383,7 +382,6 @@ export async function handleStartExam(params: {
       id: quiz.id,
       title: quiz.title,
       status: quiz.status,
-      instructions: quiz.instructions,
       config: quiz.config,
     },
     session: { ...activeSession, optionMaps: {} },

@@ -619,7 +619,6 @@ export async function updateQuizConfig(
   quizId: string,
   payload: {
     title?: string;
-    instructions?: string;
     config?: Omit<Partial<ExaminationConfig>, 'scoring' | 'integrityPolicy'> & {
       scoring?: Partial<ExaminationConfig['scoring']>;
       integrityPolicy?: Partial<ExaminationConfig['integrityPolicy']>;
@@ -818,8 +817,6 @@ export async function updateQuizConfig(
     typeof payload.title === 'string' && payload.title.trim().length >= 3
       ? payload.title.trim()
       : quiz.title;
-  const nextInstructions =
-    typeof payload.instructions === 'string' ? payload.instructions.trim() : quiz.instructions;
   const nextStatus = quiz.status === 'DRAFT' ? 'PREPARATION' : quiz.status;
   const nextDurationMinutes = Math.max(1, Math.round(totalDurationSeconds / 60));
 
@@ -829,7 +826,6 @@ export async function updateQuizConfig(
       doc(db, 'quizzes', quiz.id),
       stripUndefined({
         title: nextTitle,
-        instructions: nextInstructions,
         durationMinutes: nextDurationMinutes,
         status: nextStatus,
         config: updatedConfig,
@@ -852,7 +848,6 @@ export async function updateQuizConfig(
     const updated: QuizEvent = {
       ...quiz,
       title: nextTitle,
-      instructions: nextInstructions,
       durationMinutes: nextDurationMinutes,
       status: nextStatus,
       config: updatedConfig,

@@ -1098,15 +1098,6 @@ export async function createQuizEvent(
     questionCount: 0,
     activeSessionCount: 0,
     submittedSessionCount: 0,
-    contactName: typeof body.contactName === 'string' ? body.contactName.trim() : '',
-    contactEmail: typeof body.contactEmail === 'string' ? body.contactEmail.trim() : '',
-    contactPhone: typeof body.contactPhone === 'string' ? body.contactPhone.trim() : '',
-    instructions:
-      typeof body.instructions === 'string' && body.instructions.trim()
-        ? body.instructions.trim()
-        : eventType === 'QUIZ'
-          ? 'Read every question carefully. Keep the examination window in fullscreen and do not switch tabs during the test.'
-          : 'Please review the event details carefully and arrive/join on time.',
     termsAndConditions:
       typeof body.termsAndConditions === 'string' ? body.termsAndConditions.trim() : '',
     flyer,
@@ -1382,12 +1373,28 @@ export async function updateQuizEvent(
         }
       : quiz.offlineConfig;
 
-  const { detailedDescription: _legacyDetailedDescription, ...quizWithoutLegacyDescription } =
-    quiz as QuizEvent & { detailedDescription?: unknown };
+  const {
+    detailedDescription: _legacyDetailedDescription,
+    contactName: _legacyContactName,
+    contactEmail: _legacyContactEmail,
+    contactPhone: _legacyContactPhone,
+    instructions: _legacyInstructions,
+    ...quizWithoutLegacyFields
+  } = quiz as QuizEvent & {
+    detailedDescription?: unknown;
+    contactName?: unknown;
+    contactEmail?: unknown;
+    contactPhone?: unknown;
+    instructions?: unknown;
+  };
   void _legacyDetailedDescription;
+  void _legacyContactName;
+  void _legacyContactEmail;
+  void _legacyContactPhone;
+  void _legacyInstructions;
 
   const updated: QuizEvent = {
-    ...quizWithoutLegacyDescription,
+    ...quizWithoutLegacyFields,
     eventType: nextEventType,
     title:
       typeof body.title === 'string' && body.title.trim().length >= 3
@@ -1443,13 +1450,6 @@ export async function updateQuizEvent(
         : quiz.participantCapacity,
     waitlistEnabled:
       typeof body.waitlistEnabled === 'boolean' ? body.waitlistEnabled : quiz.waitlistEnabled,
-    contactName: typeof body.contactName === 'string' ? body.contactName.trim() : quiz.contactName,
-    contactEmail:
-      typeof body.contactEmail === 'string' ? body.contactEmail.trim() : quiz.contactEmail,
-    contactPhone:
-      typeof body.contactPhone === 'string' ? body.contactPhone.trim() : quiz.contactPhone,
-    instructions:
-      typeof body.instructions === 'string' ? body.instructions.trim() : quiz.instructions,
     termsAndConditions:
       typeof body.termsAndConditions === 'string'
         ? body.termsAndConditions.trim()

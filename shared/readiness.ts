@@ -11,16 +11,15 @@ export function evaluateExamReadiness(
 ): ReadinessResult {
   const checks: ReadinessCheckItem[] = [];
 
-  // 1. Title & instructions
-  const hasTitleAndInstructions =
-    quiz.title.trim().length >= 3 && quiz.instructions.trim().length >= 10;
+  // 1. Title
+  const hasTitle = quiz.title.trim().length >= 3;
   checks.push({
     key: 'title_instructions',
-    label: 'Examination title and participant instructions',
-    passed: hasTitleAndInstructions,
-    detail: hasTitleAndInstructions
-      ? 'Title and clear participant instructions are configured.'
-      : 'Provide an examination title (min 3 chars) and instructions (min 10 chars).',
+    label: 'Examination title',
+    passed: hasTitle,
+    detail: hasTitle
+      ? 'Title is configured.'
+      : 'Provide an examination title (min 3 chars).',
     mandatory: true,
   });
 

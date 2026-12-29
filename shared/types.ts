@@ -373,10 +373,6 @@ export interface QuizEvent {
   quizStartsAt: string; // ISO datetime string
   durationMinutes: number;
   participantCapacity: number;
-  contactName: string;
-  contactEmail: string;
-  contactPhone: string;
-  instructions: string;
   termsAndConditions: string;
   flyer: FlyerMetadata | null;
   status: QuizStatus;
@@ -921,7 +917,6 @@ export interface LiveParticipantSnapshot {
     category: string;
     quizStartsAt: string;
     durationMinutes: number;
-    instructions: string;
     status: QuizStatus;
     resultApprovalStatus: ResultApprovalStatus;
     securityMode?: ExaminationSecurityMode;

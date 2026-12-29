@@ -94,7 +94,6 @@ export function QuizMasterDashboard({ onNavigate }: QuizMasterDashboardProps) {
   const [disputeReminderQuizId, setDisputeReminderQuizId] = useState<string | null>(null);
 
   const [cfgTitle, setCfgTitle] = useState('');
-  const [cfgInstructions, setCfgInstructions] = useState('');
   const [cfgMode, setCfgMode] = useState<'INDIVIDUAL' | 'SYNCHRONIZED'>('SYNCHRONIZED');
   const [cfgDurationMin, setCfgDurationMin] = useState('30');
   const [cfgQuestionTimer, setCfgQuestionTimer] = useState('45');
@@ -156,7 +155,6 @@ export function QuizMasterDashboard({ onNavigate }: QuizMasterDashboardProps) {
       setWorkspace(data);
       const q = data.quiz;
       setCfgTitle(q.title);
-      setCfgInstructions(q.instructions);
       setCfgMode(q.config.mode);
       setCfgDurationMin(String(Math.round(q.config.totalDurationSeconds / 60)));
       setCfgQuestionTimer(String(q.config.defaultQuestionTimerSeconds));
@@ -263,7 +261,6 @@ export function QuizMasterDashboard({ onNavigate }: QuizMasterDashboardProps) {
         workspace.quiz.id,
         {
           title: cfgTitle,
-          instructions: cfgInstructions,
           config: {
             mode: cfgMode,
             securityMode: cfgSecurityMode,
@@ -809,22 +806,6 @@ export function QuizMasterDashboard({ onNavigate }: QuizMasterDashboardProps) {
                     className={`${themedInput} min-h-[42px]`}
                   />
                 </div>
-                <div className="sm:col-span-2">
-                  <label
-                    htmlFor="cfg-inst"
-                    className="block text-xs font-semibold text-[#5A6870] dark:text-[#A6B1B6]"
-                  >
-                    Participant Instructions
-                  </label>
-                  <textarea
-                    id="cfg-inst"
-                    rows={3}
-                    value={cfgInstructions}
-                    onChange={(e) => setCfgInstructions(e.target.value)}
-                    className="mt-1 w-full rounded-sm border border-[#111B20]/20 dark:border-[#75838A]/35 bg-[#F4F5EF] dark:bg-[#111B20] p-3 text-sm text-[#111B20] dark:text-[#E8E8DE] focus:border-[#0F766E] dark:focus:border-[#66D6CB] focus:outline-none"
-                  />
-                </div>
-
                 <div>
                   <label
                     htmlFor="cfg-mode"

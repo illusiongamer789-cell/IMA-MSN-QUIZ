@@ -1392,17 +1392,6 @@ export function ParticipantPortal({ onExamActiveChange, onNavigate }: Participan
                 </div>
               )}
 
-              {selectedDetail.instructions && (
-                <div className="space-y-1.5 type-secondary text-[#3E4D54] dark:text-[#E8E8DE]/80">
-                  <p className="font-semibold text-[#111B20] dark:text-[#E8E8DE]">
-                    {getEffectiveEventType(selectedDetail) === 'QUIZ'
-                      ? 'Examination instructions'
-                      : 'Event instructions'}
-                  </p>
-                  <p className="leading-relaxed">{selectedDetail.instructions}</p>
-                </div>
-              )}
-
               {confirmCancelEventId === selectedDetail.id && (
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-sm border border-rose-500/40 bg-rose-50 px-4 py-3 text-xs text-rose-900 dark:bg-rose-950/35 dark:text-rose-200">
                   <span>Cancel your registration for this event?</span>
@@ -1566,13 +1555,8 @@ export function ParticipantPortal({ onExamActiveChange, onNavigate }: Participan
               </div>
             </div>
 
-            {/* Instructions & Integrity Disclosure */}
+            {/* Integrity Disclosure */}
             <div className="space-y-3 type-secondary leading-relaxed text-[#3E4D54] dark:text-[#E8E8DE]/85">
-              <div>
-                <p className="font-semibold text-[#111B20] dark:text-[#E8E8DE]">Instructions</p>
-                <p className="mt-1">{lobbyQuiz.instructions}</p>
-              </div>
-
               <div className="rounded-sm border border-[#111B20]/15 bg-[#F4F5EF] p-4 space-y-1.5 dark:border-[#75838A]/30 dark:bg-[#111B20]">
                 <div className="flex items-center gap-1.5 font-semibold text-[#0F766E] dark:text-[#66D6CB]">
                   <ShieldCheck className="h-4 w-4" aria-hidden="true" />

@@ -116,13 +116,6 @@ export function EventFormModal({
   const [participantCapacity, setParticipantCapacity] = useState(
     String(initialQuiz?.participantCapacity ?? 500)
   );
-  const [contactName, setContactName] = useState(initialQuiz?.contactName ?? '');
-  const [contactEmail, setContactEmail] = useState(initialQuiz?.contactEmail ?? '');
-  const [contactPhone, setContactPhone] = useState(initialQuiz?.contactPhone ?? '');
-  const [instructions, setInstructions] = useState(
-    initialQuiz?.instructions ??
-      'Ensure a stable internet connection. Follow all official event guidelines.'
-  );
   const [termsAndConditions, setTermsAndConditions] = useState(
     initialQuiz?.termsAndConditions ??
       'All event decisions are finalized by the IMA MSN National Council 2026 organizing committee.'
@@ -527,10 +520,6 @@ export function EventFormModal({
           quizStartsAt: toUtcIsoFromDateTimeLocal(effectiveStartsAt),
           durationMinutes: Number(durationMinutes) || 30,
           participantCapacity: Number(participantCapacity) || 500,
-          contactName,
-          contactEmail,
-          contactPhone,
-          instructions,
           termsAndConditions,
           flyerUrl: flyerUrl.trim(),
           flyerCrop: flyerUrl.trim() ? flyerCrop : undefined,
@@ -1663,58 +1652,8 @@ export function EventFormModal({
             </div>
           </section>
 
-          {/* Contact, Instructions & Lifecycle */}
+          {/* Terms & Lifecycle */}
           <section className="grid grid-cols-1 gap-3 sm:gap-4 sm:grid-cols-3 border-t border-[#111B20]/12 dark:border-[#75838A]/25 pt-4">
-            <div>
-              <label htmlFor="ev-cname" className={labelClass}>
-                Primary Contact Name
-              </label>
-              <input
-                id="ev-cname"
-                type="text"
-                value={contactName}
-                onChange={(e) => setContactName(e.target.value)}
-                className={inputClass}
-              />
-            </div>
-            <div>
-              <label htmlFor="ev-cemail" className={labelClass}>
-                Contact Email
-              </label>
-              <input
-                id="ev-cemail"
-                type="email"
-                value={contactEmail}
-                onChange={(e) => setContactEmail(e.target.value)}
-                className={inputClass}
-              />
-            </div>
-            <div>
-              <label htmlFor="ev-cphone" className={labelClass}>
-                Contact Phone
-              </label>
-              <input
-                id="ev-cphone"
-                type="tel"
-                value={contactPhone}
-                onChange={(e) => setContactPhone(e.target.value)}
-                className={inputClass}
-              />
-            </div>
-
-            <div className="sm:col-span-3">
-              <label htmlFor="ev-inst" className={labelClass}>
-                {eventType === 'QUIZ' ? 'Examination Instructions' : 'Event Instructions'}
-              </label>
-              <textarea
-                id="ev-inst"
-                rows={3}
-                value={instructions}
-                onChange={(e) => setInstructions(e.target.value)}
-                className={textareaClass}
-              />
-            </div>
-
             <div className="sm:col-span-2">
               <label htmlFor="ev-terms" className={labelClass}>
                 Terms &amp; Conditions

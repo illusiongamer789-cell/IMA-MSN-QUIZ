@@ -433,7 +433,6 @@ export function useLiveQuizSync<T extends LiveHostSnapshot | LiveParticipantSnap
             category: quizEvent.category,
             quizStartsAt: quizEvent.quizStartsAt,
             durationMinutes: quizEvent.durationMinutes,
-            instructions: quizEvent.instructions,
             status: quizEvent.status,
             resultApprovalStatus: quizEvent.resultApprovalStatus,
             securityMode:

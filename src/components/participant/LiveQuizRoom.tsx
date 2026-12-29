@@ -663,13 +663,6 @@ export function LiveQuizRoom({
                 appear automatically the moment they are released.
               </p>
             </div>
-
-            {quiz.instructions && (
-              <div className="space-y-1.5 type-secondary text-[#3E4D54] dark:text-[#E8E8DE]/80 border-t border-[#111B20]/12 dark:border-[#75838A]/25 pt-4">
-                <p className="font-semibold text-[#111B20] dark:text-[#E8E8DE]">Quiz instructions</p>
-                <p className="leading-relaxed">{quiz.instructions}</p>
-              </div>
-            )}
           </motion.section>
         ) : (
           /* VIEW C: ACTIVE SYNCHRONIZED LIVE QUESTION */

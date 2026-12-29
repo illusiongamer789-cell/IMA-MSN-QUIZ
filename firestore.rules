@@ -668,6 +668,8 @@ service cloud.firestore {
         || (existing().status in ['PUBLISHED', 'READY', 'LIVE', 'PAUSED', 'COMPLETED'])
         || (isQuizMaster() && request.auth.uid in existing().assignedQuizMasterIds);
 
+      // Allow legacy contact/instructions fields only on create for rolling frontend deploys;
+      // updated clients never send them and strip them on save.
       allow create: if isValidId(quizId)
         && isValidQuizPayload(incoming())
         && !('detailedDescription' in incoming())
@@ -679,18 +681,31 @@ service cloud.firestore {
       // the authoritative Worker endpoint (`SET_QUESTION_TIME_LIMIT`).
       // Lifecycle transitions (READY/LIVE/PAUSED/COMPLETED), registeredCount, and
       // resultApprovalStatus are enforced server-side via the Cloudflare Worker.
-      // Legacy `detailedDescription` may be removed on update, never added or changed.
+      // Legacy `detailedDescription`, `contactName`, `contactEmail`, `contactPhone`, and
+      // `instructions` fields may be removed on update, never added or changed.
       allow update: if isValidId(quizId)
         && (!('detailedDescription' in incoming())
             || ('detailedDescription' in existing()
                 && incoming().detailedDescription == existing().detailedDescription))
+        && (!('contactName' in incoming())
+            || ('contactName' in existing()
+                && incoming().contactName == existing().contactName))
+        && (!('contactEmail' in incoming())
+            || ('contactEmail' in existing()
+                && incoming().contactEmail == existing().contactEmail))
+        && (!('contactPhone' in incoming())
+            || ('contactPhone' in existing()
+                && incoming().contactPhone == existing().contactPhone))
+        && (!('instructions' in incoming())
+            || ('instructions' in existing()
+                && incoming().instructions == existing().instructions))
         && (
         (isGlobalAdmin() && isValidQuizPayload(incoming()))
         || (isAssignedQuizMaster(quizId)
             && isValidQuizPayload(incoming())
             && existing().status in ['DRAFT', 'PREPARATION']
             && incoming().diff(existing()).affectedKeys().hasOnly([
-              'title', 'instructions', 'durationMinutes', 'config', 'status',
+              'title', 'durationMinutes', 'config', 'status',
               'questionCount', 'updatedAt'
             ])
             && (incoming().status == existing().status

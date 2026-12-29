@@ -24,7 +24,6 @@ export interface ExamStartPayload {
     id: string;
     title: string;
     status: QuizStatus;
-    instructions: string;
     config: ExaminationConfig;
   };
   session: QuizSessionRecord;
