@@ -1,7 +1,7 @@
 // ============================================================================
 // COMPREHENSIVE ZOOM MEETING SDK + S2S OAUTH + QUIZ CONTINUITY TEST SUITE
 // Covers:
-//  - Current Client ID / Client Secret JWT (`appKey` + `sdkKey`, expiry, role)
+//  - Current Client ID / Client Secret JWT (`appKey` only, expiry, role)
 //  - Host (role=1 + ZAK) vs attendee (role=0, no ZAK) enforcement
 //  - Invalid Firebase tokens (401), unassigned QM (403), cross-event mismatch (403)
 //  - Duplicate / concurrent start request protection
@@ -445,7 +445,6 @@ test('Zoom S2S OAuth creates meeting once, caches token, mints role=1 Meeting SD
   assert.equal(jwtParts.length, 3);
   const jwtPayload = decodeJwtPart<{
     appKey: string;
-    sdkKey: string;
     mn: string;
     role: number;
     iat: number;
@@ -453,7 +452,7 @@ test('Zoom S2S OAuth creates meeting once, caches token, mints role=1 Meeting SD
     tokenExp: number;
   }>(jwtParts[1]);
   assert.equal(jwtPayload.appKey, 'msdk_client_id_abc123');
-  assert.equal(jwtPayload.sdkKey, 'msdk_client_id_abc123');
+  assert.equal('sdkKey' in jwtPayload, false);
   assert.equal(jwtPayload.mn, '81234567890');
   assert.equal(jwtPayload.role, 1);
   assert.equal(jwtPayload.exp, jwtPayload.tokenExp);

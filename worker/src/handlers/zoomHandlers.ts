@@ -252,12 +252,11 @@ async function mintMeetingSdkJwt(params: {
 }): Promise<{ signature: string; expiresAt: number }> {
   const iat = Math.floor(params.now / 1000) - 30;
   const exp = iat + DEFAULT_TOKEN_TTL_SECONDS;
-  // Current Zoom Meeting SDK JWT payload: `appKey` carries the Meeting SDK Client ID;
-  // `sdkKey` mirrors Client ID for backward compatibility across Web SDK 6.x versions.
+  // Current Zoom Meeting SDK JWT uses appKey with the Client ID. The legacy
+  // sdkKey claim is deprecated and must not be sent.
   const signature = await signHs256Jwt(
     {
       appKey: params.clientId,
-      sdkKey: params.clientId,
       mn: params.meetingNumber,
       role: params.role,
       iat,
