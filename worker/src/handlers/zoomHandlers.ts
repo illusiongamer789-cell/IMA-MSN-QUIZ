@@ -1024,7 +1024,7 @@ export async function handleStartEventZoomSession(params: {
       if (errCode === 'ZOOM_ZAK_SCOPE_MISSING') {
         hostAuthErrorCode = 'ZOOM_ZAK_SCOPE_MISSING';
         hostAuthNotice =
-          'Host ZAK token was rejected (HTTP 403). Add the user:read:zak:admin scope to the Zoom Server-to-Server OAuth app so the Quiz Master can start meetings as authorized host.';
+          'Host ZAK token was rejected (HTTP 403). Add the user:read:token:admin scope (Get a user token) to the Zoom Server-to-Server OAuth app so the Quiz Master can start meetings as authorized host.';
       } else if (errCode === 'ZOOM_HOST_USER_NOT_FOUND') {
         hostAuthErrorCode = 'ZOOM_HOST_USER_NOT_FOUND';
         hostAuthNotice =
@@ -1321,7 +1321,7 @@ export async function handleCreateZoomSignature(params: {
         if (errCode === 'ZOOM_ZAK_SCOPE_MISSING') {
           hostAuthErrorCode = 'ZOOM_ZAK_SCOPE_MISSING';
           hostAuthNotice =
-            'Host ZAK token was rejected (HTTP 403). Add the user:read:zak:admin scope to the Zoom Server-to-Server OAuth app.';
+            'Host ZAK token was rejected (HTTP 403). Add the user:read:token:admin scope (Get a user token) to the Zoom Server-to-Server OAuth app.';
         } else if (errCode === 'ZOOM_HOST_USER_NOT_FOUND') {
           hostAuthErrorCode = 'ZOOM_HOST_USER_NOT_FOUND';
           hostAuthNotice =
