@@ -269,7 +269,6 @@ async function mintMeetingSdkJwt(params: {
   const signature = await signHs256Jwt(
     {
       appKey: params.clientId,
-      sdkKey: params.clientId,
       mn: params.meetingNumber,
       role: params.role,
       iat,
